@@ -36,12 +36,13 @@ def make_fixture_seed(profile=None):
 
     def seed(session):
         # Import models only after the selected application/test store exists.
-        from main import IncidentRow
+        from main import IncidentRow, add_evidence
         for ident, data in rows:
             session.add(IncidentRow(
                 id=ident, title=data.title, log=data.log, source=data.source,
                 occurred_at=data.occurredAt, created_at=data.occurredAt,
                 state="RECEIVED", related="[]", assessment=None, review=None,
             ))
+            add_evidence(session, ident, data.log, kind="submitted_log", submitted_at=data.occurredAt)
 
     return seed

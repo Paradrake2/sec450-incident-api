@@ -17,14 +17,16 @@ from testing_database import disposable_engine
 
 IDENTITY_INDEX = "uq_incidents_team102_source"
 IDENTITY_PREDICATE = "substr(source, 1, 15) = 'team102:report:' OR substr(source, 1, 23) = 'team102-fixture:report:'"
-HEAD_REVISION = "0003_team102_identity"
+HEAD_REVISION = "0004_evidence_audit"
+IDENTITY_REVISION = "0003_team102_identity"
 
 
 def _legacy_metadata():
     """Retain the revision 0001 fixture before the additive identity index."""
     metadata = sa.MetaData()
     for table in Base.metadata.sorted_tables:
-        table.to_metadata(metadata)
+        if table.name in migration_tools.LEGACY_TABLES:
+            table.to_metadata(metadata)
     incidents = metadata.tables["incidents"]
     for index in list(incidents.indexes):
         if index.name == IDENTITY_INDEX:
@@ -72,6 +74,7 @@ def _legacy_rows(engine):
         return {
             name: connection.execute(sa.select(table).order_by(*table.primary_key.columns)).all()
             for name, table in Base.metadata.tables.items()
+            if name in migration_tools.LEGACY_TABLES
         }
 
 
@@ -104,7 +107,8 @@ def test_fresh_upgrade_uses_only_the_supplied_engine(database_engine, monkeypatc
     assert _revision(database_engine) == HEAD_REVISION
     inspector = sa.inspect(database_engine)
     assert set(inspector.get_table_names()) == (
-        migration_tools.LEGACY_TABLES | migration_tools.REPORT_IMPORT_TABLES | {"alembic_version"}
+        migration_tools.LEGACY_TABLES | migration_tools.REPORT_IMPORT_TABLES
+        | {"alembic_version", "incident_evidence", "audit_events"}
     )
     # A freshly migrated baseline must satisfy the same adoption contract.
     with database_engine.connect() as connection:
@@ -320,7 +324,7 @@ def test_identity_index_validation_accepts_postgres_reflection_without_changing_
         },
     }
     assert migration_tools._valid_team102_identity_index(reflected, "postgresql")
-    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(HEAD_REVISION).module
+    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(IDENTITY_REVISION).module
     assert migration._matching_index(reflected, "postgresql")
     reflected["dialect_options"]["postgresql_where"] = reflected["dialect_options"]["postgresql_where"].replace("team102", "TEAM102")
     assert not migration_tools._valid_team102_identity_index(reflected, "postgresql")
@@ -338,7 +342,7 @@ def test_identity_downgrade_removes_only_the_index(database_engine):
     with database_engine.begin() as connection:
         command.downgrade(migration_tools.migration_config(connection), "0002_report_imports")
     assert _revision(database_engine) == "0002_report_imports"
-    assert set(sa.inspect(database_engine).get_table_names()) == before_tables
+    assert set(sa.inspect(database_engine).get_table_names()) == before_tables - {"incident_evidence", "audit_events"}
     assert _legacy_rows(database_engine) == before
     with database_engine.connect() as connection:
         assert {name: connection.execute(sa.select(table)).all() for name, table in imports.tables.items()} == imports_before
@@ -348,7 +352,7 @@ def test_identity_downgrade_removes_only_the_index(database_engine):
 
 @pytest.mark.parametrize("dialect", [sqlite.dialect(), postgresql.dialect()])
 def test_identity_migration_compiles_the_same_partial_unique_index_for_both_databases(monkeypatch, dialect):
-    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(HEAD_REVISION).module
+    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(IDENTITY_REVISION).module
     engine = sa.create_mock_engine(f"{dialect.name}://", lambda sql, *args, **kwargs: None)
     monkeypatch.setattr(migration.op, "get_bind", lambda: engine)
     monkeypatch.setattr(migration.sa, "inspect", lambda connection: type("Inspector", (), {

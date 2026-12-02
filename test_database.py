@@ -183,6 +183,8 @@ def test_request_dependency_routes_concurrent_calls_without_global_engine_switch
     for database in stores.values():
         main.initialize_database(database)
     seed_incident(stores["normal"], "normal-sentinel")
+    # Startup prepares the normal store (including evidence backfill) first.
+    main.initialize_database(stores["normal"])
     normal_before = snapshot(stores["normal"])
 
     def select_local_store(request: Request):
