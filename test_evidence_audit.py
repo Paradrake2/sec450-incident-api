@@ -170,10 +170,14 @@ def test_concurrent_corrections_accept_exactly_one(monkeypatch):
         original = evidence(client, ident)[0]["id"]
         real = main.successor_id
         both_checked = Barrier(2, timeout=10)
+        calls = []
 
         def checked_together(session, evidence_id):
             result = real(session, evidence_id)
-            both_checked.wait()
+            calls.append(evidence_id)
+            # Sync only the two pre-checks; the loser's post-conflict re-check runs alone.
+            if len(calls) <= 2:
+                both_checked.wait()
             return result
 
         with monkeypatch.context() as patch:
@@ -183,6 +187,8 @@ def test_concurrent_corrections_accept_exactly_one(monkeypatch):
                                        supersedesEvidenceId=original, reason="r") for n in (1, 2)]
                 responses = [future.result(timeout=20) for future in futures]
         assert sorted(response.status_code for response in responses) == [201, 409]
+        loser = next(response for response in responses if response.status_code == 409)
+        assert loser.json()["error"] == "EVIDENCE_SUPERSEDED"
         assert len(evidence(client, ident)) == 2
 
 
