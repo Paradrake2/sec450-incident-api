@@ -32,9 +32,10 @@ def test_predefined_roles_are_initialized_idempotently(product):
     revision = ScriptDirectory.from_config(migration_config()).get_current_head()
     migration = ScriptDirectory.from_config(migration_config()).get_revision(revision).module
     with product.begin() as connection:
-        before = connection.execute(sa.select(Role.__table__)).all()
+        roles = sa.select(Role.__table__).order_by(Role.id)
+        before = connection.execute(roles).all()
         migration._seed_roles(connection, Role.__table__)
-        assert connection.execute(sa.select(Role.__table__)).all() == before
+        assert connection.execute(roles).all() == before
     upgrade_database(product)
     assert AUTH_TABLES <= set(sa.inspect(product).get_table_names())
     with Session(product) as session:
@@ -67,7 +68,7 @@ def test_database_enforces_session_and_role_constraints(product):
     with pytest.raises(sa.exc.IntegrityError), Session(product) as session, session.begin():
         session.add(User(
             username="OWNER", email="another@example.test", display_name="Synthetic",
-            password_hash=account.password_hash,
+            password_hash="unused synthetic password field",
         ))
     with Session(product) as session, session.begin():
         session.add(UserSession(

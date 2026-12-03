@@ -3,7 +3,7 @@
 import re
 from contextlib import contextmanager
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -57,6 +57,10 @@ def _required_text(value, label, maximum):
     value = value.strip()
     if not value or len(value) > maximum or "\x00" in value:
         raise AccountError(f"{label} must contain 1 to {maximum} characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise AccountError(f"{label} must be valid Unicode") from None
     return value
 
 
@@ -143,6 +147,11 @@ class AccountService:
 
     @staticmethod
     def _insert_user(session, user):
+        # The write lock is already held. Reject expected conflicts before
+        # sending a password hash in an INSERT that would fail.
+        existing = select(User.id).where(or_(User.username == user.username, User.email == user.email))
+        if session.scalar(existing.limit(1)) is not None:
+            raise DuplicateAccountError("Username or email is already registered")
         session.add(user)
         try:
             session.flush()
