@@ -26,7 +26,10 @@ from incident_store import (
     Base, DisclosureRow, IncidentRow, InvalidIncidentError, RelationRow, ReviewRow,
     save_incident, team102_source_index,
 )
-from migration_tools import _valid_team102_identity_index
+from migration_tools import (
+    LEGACY_TABLES, _valid_team102_identity_index, configure_sqlite_foreign_keys,
+    normalize_database_url, upgrade_database,
+)
 from contract_schemas import (
     IncidentResponse, AssessmentResponse, DisclosureResponse, ErrorResponse,
     ReviewHistoryResponse, DisclosureHistoryResponse,
@@ -35,10 +38,11 @@ from contract_schemas import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("sec450")
 
-DB_URL = os.getenv("DATABASE_URL", "sqlite:///./incidents.db")
-if DB_URL.startswith("postgres://"):
-    DB_URL = "postgresql://" + DB_URL[len("postgres://"):]
-engine = create_engine(DB_URL, pool_pre_ping=True, connect_args={"check_same_thread": False} if DB_URL.startswith("sqlite") else {})
+DB_URL = normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///./incidents.db"))
+engine = create_engine(
+    DB_URL, pool_pre_ping=True, hide_parameters=True,
+    connect_args={"check_same_thread": False} if DB_URL.startswith("sqlite") else {},
+)
 
 def stamp(dt):
     if not dt:
@@ -149,10 +153,9 @@ def backfill_legacy_relations(database_engine: Engine | None = None):
 
 
 def initialize_database(database_engine: Engine) -> None:
-    """Prepare only the explicitly selected store, including legacy imports."""
-    Base.metadata.create_all(database_engine)
-    # create_all skips indexes on existing tables. Enforce identity there too;
-    # existing duplicates must be reconciled explicitly, never silently deleted.
+    """Use the same migrations as the operator CLI for the product store."""
+    upgrade_database(database_engine)
+    # Check the existing index at head too, where Alembic skips old revisions.
     with database_engine.connect() as connection:
         identity_index = next((
             index for index in inspect(connection).get_indexes("incidents")
@@ -171,9 +174,19 @@ def initialize_database(database_engine: Engine) -> None:
         ):
             raise ValueError("Cannot start incident API: Team 102 identity index definition differs")
     if identity_index is None:
-        team102_source_index.create(database_engine, checkfirst=True)
+        raise ValueError("Cannot start incident API: Team 102 identity index is missing")
     backfill_legacy_reviews(database_engine)
     backfill_legacy_relations(database_engine)
+
+
+def initialize_course_database(database_engine: Engine) -> None:
+    """Create the incident schema in a disposable, empty course store."""
+    configure_sqlite_foreign_keys(database_engine)
+    # The local users table supplies the review foreign key target. Course
+    # stores have no role or session tables and never copy product rows.
+    names = LEGACY_TABLES | {"auth_users"}
+    tables = [table for table in Base.metadata.sorted_tables if table.name in names]
+    Base.metadata.create_all(database_engine, tables=tables)
 
 
 @asynccontextmanager

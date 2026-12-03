@@ -5,20 +5,17 @@ from uuid import uuid4
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, String, Text,
-    select, text,
+    Uuid, select, text,
 )
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.orm import Session
 
+from auth.models import Base
 from incident_identity import (
     TEAM102_SOURCE_INDEX_NAME, TEAM102_SOURCE_PREDICATE, is_team102_source,
 )
 from request_models import CreateIncident
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 class IncidentRow(Base):
@@ -49,6 +46,10 @@ class ReviewRow(Base):
     incident_id = Column(String(36), ForeignKey("incidents.id"), nullable=False, index=True)
     decision = Column(String(20), nullable=False)
     reviewer = Column(Text, nullable=False)
+    reviewer_user_id = Column(
+        Uuid, ForeignKey("auth_users.id", name="fk_incident_reviews_reviewer_user_id"),
+        nullable=True, index=True,
+    )
     rationale = Column(Text, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=False)
 

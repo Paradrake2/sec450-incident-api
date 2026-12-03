@@ -14,6 +14,7 @@ from starlette.datastructures import State
 # Import the existing test bootstrap first, never the developer database.
 from test_api import TestClient, app, new_incident
 import main
+from migration_tools import LEGACY_TABLES, REPORT_IMPORT_TABLES
 from testing_database import disposable_engine
 
 
@@ -38,6 +39,7 @@ def snapshot(database):
                 select(table).order_by(*table.primary_key.columns)
             ).mappings().all()
             for table in main.Base.metadata.sorted_tables
+            if table.name in LEGACY_TABLES
         }
 
 
@@ -146,14 +148,16 @@ def test_startup_creates_tables_only_in_selected_store(stores):
     app.state.database_engine = stores["alternate"]
     with TestClient(app) as client:
         assert client.get("/api/v1/incidents").json() == []
-        assert set(inspect(stores["alternate"]).get_table_names()) == set(main.Base.metadata.tables)
+        assert set(inspect(stores["alternate"]).get_table_names()) == (
+            set(main.Base.metadata.tables) | REPORT_IMPORT_TABLES | {"alembic_version"}
+        )
         assert inspect(stores["normal"]).get_table_names() == []
 
 
 def test_startup_backfills_selected_store_without_touching_normal_legacy_data(stores):
     normal, alternate = stores["normal"], stores["alternate"]
     for database, reviewer in ((normal, "normal-reviewer"), (alternate, "alternate-reviewer")):
-        main.Base.metadata.create_all(database)
+        main.initialize_database(database)
         # Matching IDs ensure a mistaken global read cannot hide behind UUIDs.
         seed_incident(database, "legacy-a", reviewer=reviewer, related=("legacy-b",))
         seed_incident(database, "legacy-b")

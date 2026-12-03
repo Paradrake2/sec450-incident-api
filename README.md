@@ -20,6 +20,10 @@ A REST API for receiving, storing, assessing, and reviewing cybersecurity incide
 
 ## Current implementation
 
+The [account foundation](docs/authentication.md) provides password hashing,
+account and role storage, and an operator command to provision the first
+administrator. Existing endpoints still accept unauthenticated requests.
+
 The backend supports incident submission, persistent storage, retrieval, state tracking, and deterministic assessment. Human reviews have append-only history, related-incident links are stored symmetrically, and each generated non-final disclosure draft is preserved. The configured `delivery_app` entry point adds isolated course-system sessions and a real HTTP incident suite. The standalone `main:app` still exposes an unconfigured tester foundation. Swagger provides interactive developer/tester pages; a product dashboard, reviewer UI, evidence revisions, authenticated reviewer access, and deadline tracking remain planned work. See the [local walkthrough](docs/local-walkthrough.md) and [implementation status and decisions](docs/implementation-status.md). Local verification is complete for the recorded checkpoint; deployed and cross-team completion remain separate.
 
 The system supports organizational processes relevant to **Regulation S-K Item 106** (cybersecurity risk management and governance disclosures) and **Form 8-K Item 1.05** (material cybersecurity incident reporting). The company, through authorized personnel, retains responsibility for materiality decisions and any SEC filing.
@@ -161,7 +165,7 @@ docker compose up -d --wait postgres
 .\.venv\Scripts\python.exe -m uvicorn main:app --env-file .env --reload
 ```
 
-Then visit http://127.0.0.1:8000/docs. The development database binds to `127.0.0.1:55432`, with separate application and test databases. A native local PostgreSQL instance can use the same URL configuration; see [PostgreSQL setup and test isolation](docs/postgresql.md). Without `DATABASE_URL`, the application retains its SQLite fallback (`incidents.db`). Render already configures PostgreSQL through `DATABASE_URL`. Existing SQLite records are not migrated by this setup. Tables are created at service startup.
+Then visit http://127.0.0.1:8000/docs. The development database binds to `127.0.0.1:55432`, with separate application and test databases. A native local PostgreSQL instance can use the same URL configuration; see [PostgreSQL setup and test isolation](docs/postgresql.md). Without `DATABASE_URL`, the application retains its SQLite fallback (`incidents.db`). Render already configures PostgreSQL through `DATABASE_URL`. Existing SQLite records are not migrated by this setup. Product startup runs Alembic migrations and the existing data backfills.
 
 Database-backed routes share a request-scoped session dependency. Alternate local stores can be selected through `app.state.database_engine` before startup; request dependency overrides alone do not redirect startup/backfills. See [database access and validation notes](docs/implementation-status.md#database-access-seam).
 

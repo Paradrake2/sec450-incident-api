@@ -58,7 +58,7 @@ def _build_commit():
 
 def build_delivery_app(*, public_base_url, local=False, database_engine=None,
                        registry=None, gateway=None, approved_targets=None):
-    from main import create_incident_app, initialize_database
+    from main import create_incident_app, initialize_course_database
 
     if type(local) is not bool:
         raise ValueError("Local delivery mode must be an explicit boolean")
@@ -82,7 +82,7 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
             raise ValueError("COURSE_TEST_ALLOW_SHARED_DATABASE must be 0 or 1")
         registry = SystemSessionRegistry(
             course_store_factory(url, allow_shared_database=shared == "1"),
-            initialize_database, max_sessions=MAX_SESSIONS, seed=make_fixture_seed(profile),
+            initialize_course_database, max_sessions=MAX_SESSIONS, seed=make_fixture_seed(profile),
         )
     course = create_course_app(incident_app=isolated, registry=registry)
     if approved_targets is None:

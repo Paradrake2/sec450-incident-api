@@ -48,9 +48,9 @@ and check with the pod before requiring other teams to implement it.
 
 On startup, an idempotent backfill copies the latest available Phase 3 review
 snapshot for each preexisting incident that has no history row. Past decisions
-that were already overwritten **cannot be reconstructed**. The schema is
-added by SQLAlchemy's existing `create_all`; no existing `incidents` columns
-need to change. Test reset deletes review rows and incidents together.
+that were already overwritten **cannot be reconstructed**. The product
+schema is managed by Alembic, and an optional user ID supports future
+authenticated attribution. Test reset deletes review rows and incidents together.
 
 ## Validation
 
@@ -66,5 +66,4 @@ the pod contract. The `reviewer` field is user-supplied, not proof of identity;
 reviewer authorization, access controls and tamper-evident audit trails remain
 unimplemented. Do not submit real incident evidence or claim this system
 provides authenticated legal approval. The backfill assumes one service
-startup worker; for a production multi-worker deployment, move migrations
-and deduplication to a separately managed schema migration process.
+startup worker. Product schema migrations are serialized by the database.

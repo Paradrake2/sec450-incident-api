@@ -12,7 +12,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from alembic.util.exc import CommandError
-from sqlalchemy import Boolean, DateTime, String, Text, create_engine, inspect
+from sqlalchemy import Boolean, DateTime, String, Text, create_engine, event, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -46,6 +46,7 @@ _BASELINE_COLUMNS = {
     },
 }
 LEGACY_TABLES = frozenset(_BASELINE_COLUMNS)
+AUTH_TABLES = frozenset({"auth_users", "auth_roles", "auth_user_roles", "auth_user_sessions"})
 
 
 class MigrationAdoptionError(ValueError):
@@ -194,23 +195,51 @@ def _validate_baseline(connection):
             refuse(table, "check constraints")
 
 
+def normalize_database_url(url):
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _enable_foreign_keys(dbapi_connection, _record, _proxy):
+    # SQLite foreign-key enforcement is a connection setting, off by default.
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
+def configure_sqlite_foreign_keys(engine: Engine) -> None:
+    if engine.dialect.name == "sqlite" and not event.contains(engine, "checkout", _enable_foreign_keys):
+        event.listen(engine, "checkout", _enable_foreign_keys)
+
+
 def upgrade_database(engine: Engine) -> None:
     """Upgrade only this engine; adopt complete, matching legacy stores safely.
 
     Validation happens before stamping or DDL. A single transaction includes
     adoption and upgrades, including with SQLite's legacy transaction behavior.
     """
+    configure_sqlite_foreign_keys(engine)
     with engine.begin() as connection:
         if connection.dialect.name == "sqlite":
             driver_connection = connection.connection.driver_connection
             if not driver_connection.in_transaction:
-                connection.exec_driver_sql("BEGIN")
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+        elif connection.dialect.name == "postgresql":
+            # Serialize migration commands and startup for the selected schema.
+            connection.exec_driver_sql("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 736450)")
         config = migration_config(connection)
         tables = set(inspect(connection).get_table_names())
         if "alembic_version" not in tables:
             if tables & REPORT_IMPORT_TABLES:
                 raise MigrationAdoptionError(
                     "Cannot adopt source report tables without Alembic migration history"
+                )
+            if tables & AUTH_TABLES:
+                raise MigrationAdoptionError(
+                    "Cannot adopt account tables without Alembic migration history"
                 )
             existing_legacy = tables & LEGACY_TABLES
             if existing_legacy and existing_legacy != LEGACY_TABLES:
@@ -236,8 +265,7 @@ def main(argv=None):
     if not raw_url:
         print("DATABASE_URL is required for migrations", file=sys.stderr)
         return 1
-    if raw_url.startswith("postgres://"):
-        raw_url = "postgresql://" + raw_url[len("postgres://"):]
+    raw_url = normalize_database_url(raw_url)
     database_engine = None
     try:
         database_engine = create_engine(raw_url, pool_pre_ping=True)
