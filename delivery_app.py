@@ -28,7 +28,7 @@ from tester_targets import ApprovedTargets
 
 
 DEFAULT_ORIGIN = "https://sec450-incident-api.onrender.com"
-PEER_BASE = "https://seclog.redinbo.win"
+PEER_BASE = "https://seclog.redinbo.win/system"
 MAX_SESSIONS = 256
 SETUP_SECONDS = 30
 RUN_SECONDS = 90
