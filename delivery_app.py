@@ -29,7 +29,7 @@ from tester_targets import ApprovedTargets
 
 DEFAULT_ORIGIN = "https://sec450-incident-api.onrender.com"
 PEER_BASE = "https://seclog.redinbo.win"
-MAX_SESSIONS = 32
+MAX_SESSIONS = 256
 SETUP_SECONDS = 30
 RUN_SECONDS = 90
 log = logging.getLogger("sec450.delivery")
