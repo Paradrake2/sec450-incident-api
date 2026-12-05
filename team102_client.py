@@ -7,6 +7,7 @@ checkpoint or report update behavior is assumed here.
 
 import math
 import re
+from urllib.parse import urlencode
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Self
@@ -152,6 +153,34 @@ class Team102Client:
         if not isinstance(report_id, str) or _SAFE_REPORT_ID.fullmatch(report_id) is None:
             raise ValueError("report_id must be a safe source identifier")
         return self._read(f"{SOURCE_BASE_URL}/v1/reports/{report_id}")
+
+    def list_report_ids(self, start: datetime, end: datetime, limit: int = 100) -> list[int]:
+        """List the report IDs Team 102 has for one time window (newest first).
+
+        Only the IDs are used. Each report is still fetched on its own by
+        fetch_report so the saved snapshot is the exact detail response.
+        """
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        if start.tzinfo is None or end.tzinfo is None or start >= end:
+            raise ValueError("start and end must be timezone-aware and start < end")
+        query = urlencode({
+            "start": start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end": end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "limit": limit,
+        })
+        result = self._read(f"{SOURCE_BASE_URL}/v1/reports?{query}")
+        document = decode_source_json(result.raw_content)
+        reports = document.get("reports") if isinstance(document, dict) else None
+        if not isinstance(reports, list):
+            raise SourceApiError("invalid_response", "Team 102 report list has no reports array")
+        ids = []
+        for item in reports:
+            rid = item.get("report_id") if isinstance(item, dict) else None
+            if type(rid) is not int or rid <= 0:
+                raise SourceApiError("invalid_response", "Team 102 report list has an invalid report_id")
+            ids.append(rid)
+        return ids
 
     def read_reports_sample(self) -> SourceRead:
         """Read a list sample with limit=1; do not infer or traverse its shape."""
