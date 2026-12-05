@@ -63,6 +63,24 @@ The `audit_events` table is also append-only. Each accepted write stages one eve
 
 **Staleness:** a review or draft is based on stale evidence when its `evidenceRevision` is lower than the incident's current evidence revision.
 
+## Consistency check
+
+`python -m audit_check` reads the configured `DATABASE_URL` and changes nothing. It prints a JSON report and exits with 1 if it finds any of these problems:
+
+| Problem | Meaning |
+| --- | --- |
+| `missing_revision_one` | An incident has no evidence |
+| `revision_gap` | Revisions are not 1, 2, 3, ... |
+| `bad_revision_one` | Revision 1 is not the submitted log or source report |
+| `content_hash_mismatch` | Content no longer matches its stored SHA-256 |
+| `bad_supersedes` / `correction_without_reason` | A correction points at a missing, later or other-incident row, or has no reason |
+| `unaudited_evidence` | An evidence row after revision 1 has no audit event |
+| `event_evidence_mismatch` | An evidence event's hash or id doesn't match the row |
+| `event_without_row` | A review or draft event points at a missing row |
+| `event_for_unknown_incident` / `bad_event_detail` | An event names a missing incident, or its detail isn't JSON |
+
+`test_audit_integrity.py` covers the checker. It also checks that every write route is audited, that a write can't commit if its audit event fails, that no event copies raw evidence text, and that isolated course stores keep their own trail.
+
 ## Actor
 
 Routes record `request.state.actor` as `actor` and as `submittedBy` on evidence. Authentication middleware should set it to the account id. Until then it is `null`. Imports use `team102-importer`. A review's `submittedReviewer` is the submitted text, not a verified identity.
