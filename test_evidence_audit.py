@@ -262,7 +262,7 @@ def test_reset_clears_evidence_and_audit():
 
 def test_backfill_and_fixture_seed_give_every_incident_revision_one(tmp_path):
     with disposable_engine(tmp_path) as store:
-        main.Base.metadata.create_all(store)
+        upgrade_database(store)  # a migrated store whose incidents predate evidence
         now = datetime(2026, 10, 31, 12, tzinfo=timezone.utc)
         with Session(store) as session:
             session.add(main.IncidentRow(id="legacy", title="t", log="legacy log", occurred_at=now,
