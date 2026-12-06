@@ -9,9 +9,17 @@ once. This script groups those by report id and, for each report:
   * relabels the kept one to "team102:report:<id>" so the new automatic pull
     sees it as already imported and doesn't make yet another copy,
   * deletes the extra copies, but ONLY ones that are untouched: state
-    RECEIVED, no assessment/review/links, and no rows in any table that
-    points at the incident (reviews, relations, drafts, evidence, audit...).
-    Anything with history is left alone and listed for a person to decide.
+    RECEIVED, no assessment/review/links, no rows in any table that points
+    at the incident (reviews, relations, drafts, evidence...), and no audit
+    events. Anything with history is left alone and listed for a person to
+    decide.
+
+Evidence/audit (Phase 6 evidence-audit change): every incident gets a
+revision 1 evidence row (the original log, added by the startup backfill),
+so that one row alone doesn't count as history and is deleted along with
+the copy. Any other evidence row does count. audit_events has no foreign key
+to incidents, so it's checked by name, and any audit event at all keeps the
+incident out of automatic deletion.
 
 It is a dry run unless --apply is given:
 
@@ -45,8 +53,16 @@ def report_id_for(source):
     return int(m.group(1)) if m else None
 
 
+# revision 1 that every incident gets automatically (not real history)
+BASELINE_EVIDENCE_KINDS = ("submitted_log", "source_report")
+
+
 def dependent_tables(engine):
-    """(table, column) for every column with a foreign key to incidents.id."""
+    """(table, column) for everything that can point at an incident.
+
+    That's every column with a foreign key to incidents.id, plus
+    audit_events.incident_id / entity_id, which have no foreign key.
+    """
     meta = MetaData()
     meta.reflect(bind=engine)
     found = []
@@ -54,7 +70,18 @@ def dependent_tables(engine):
         for fk in table.foreign_keys:
             if fk.column.table.name == "incidents" and fk.column.name == "id":
                 found.append((table, fk.parent))
+    audit = meta.tables.get("audit_events")
+    if audit is not None:
+        for name in ("incident_id", "entity_id"):
+            if name in audit.c:
+                found.append((audit, audit.c[name]))
     return found
+
+
+def is_baseline_evidence(table):
+    """SQL condition for the automatic revision 1 evidence row."""
+    return ((table.c.revision == 1) & table.c.supersedes_id.is_(None)
+            & table.c.kind.in_(BASELINE_EVIDENCE_KINDS))
 
 
 def history_of(session, incident, deps):
@@ -69,9 +96,12 @@ def history_of(session, incident, deps):
     if incident.related and incident.related.strip() not in ("", "[]"):
         history["legacyRelated"] = True
     for table, column in deps:
-        n = session.scalar(select(func.count()).select_from(table).where(column == incident.id))
+        query = select(func.count()).select_from(table).where(column == incident.id)
+        if table.name == "incident_evidence":
+            query = query.where(~is_baseline_evidence(table))
+        n = session.scalar(query)
         if n:
-            history[table.name] = n
+            history[table.name] = history.get(table.name, 0) + n
     return history
 
 
@@ -118,6 +148,10 @@ def apply_cleanup(engine, plan):
                 continue
             if history_of(session, row, deps):
                 raise RuntimeError(f"incident {row.id} got history since the dry run, stopping")
+            # only the automatic revision 1 evidence row can be left at this point
+            for table, column in deps:
+                if table.name == "incident_evidence":
+                    session.execute(delete(table).where(column == row.id))
             session.execute(delete(IncidentRow).where(IncidentRow.id == row.id))
         # delete first so a relabel can't hit the one-per-report unique index
         for item in plan["relabel"]:

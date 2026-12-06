@@ -5,7 +5,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import (
+    Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, insert, inspect, select,
+)
 from sqlalchemy.orm import Session
 
 from incident_store import IncidentRow, ReviewRow
@@ -37,6 +39,64 @@ def add_review(engine, incident_id):
     with Session(engine) as session, session.begin():
         session.add(ReviewRow(id=str(uuid4()), incident_id=incident_id, decision="MATERIAL",
                               reviewer="legal-1", reviewed_at=datetime.now(timezone.utc)))
+
+
+# Same columns as Rudra's migration 0004_evidence_audit. checkfirst means the
+# real tables are used once that migration is on main.
+EVIDENCE_META = MetaData()
+Table("incidents", EVIDENCE_META, Column("id", String(36), primary_key=True))
+EVIDENCE = Table(
+    "incident_evidence", EVIDENCE_META,
+    Column("id", String(36), primary_key=True),
+    Column("incident_id", String(36), ForeignKey("incidents.id"), nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("kind", String(20), nullable=False),
+    Column("content", Text, nullable=False),
+    Column("content_sha256", String(64), nullable=False),
+    Column("source_snapshot_id", String(36)),
+    Column("supersedes_id", String(36), ForeignKey("incident_evidence.id")),
+    Column("reason", Text),
+    Column("submitted_by", Text),
+    Column("submitted_at", DateTime(timezone=True), nullable=False),
+)
+AUDIT = Table(
+    "audit_events", EVIDENCE_META,
+    Column("id", String(36), primary_key=True),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Column("action", String(40), nullable=False),
+    Column("incident_id", String(36)),
+    Column("entity_id", String(36)),
+    Column("actor", Text),
+    Column("detail", Text, nullable=False),
+)
+
+
+@pytest.fixture
+def audit_store(store):
+    EVIDENCE_META.create_all(store, checkfirst=True)
+    return store
+
+
+def add_evidence(engine, incident_id, revision, kind="submitted_log", supersedes=None):
+    evidence_id = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(insert(EVIDENCE).values(
+            id=evidence_id, incident_id=incident_id, revision=revision, kind=kind,
+            content="ransomware note", content_sha256="0" * 64, supersedes_id=supersedes,
+            submitted_at=NOW))
+    return evidence_id
+
+
+def add_audit_event(engine, action, incident_id=None, entity_id=None):
+    with engine.begin() as conn:
+        conn.execute(insert(AUDIT).values(
+            id=str(uuid4()), recorded_at=NOW, action=action, incident_id=incident_id,
+            entity_id=entity_id, detail="{}"))
+
+
+def evidence_count(engine):
+    with engine.connect() as conn:
+        return len(conn.execute(select(EVIDENCE.c.id)).all())
 
 
 def sources(engine):
@@ -117,3 +177,63 @@ def test_apply_stops_if_a_planned_delete_got_history(store):
     with pytest.raises(RuntimeError, match="history"):
         apply_cleanup(store, plan)
     assert sources(store) == before  # whole transaction rolled back
+
+
+def test_revision_1_evidence_alone_is_not_history(audit_store):
+    # the startup backfill gives every incident revision 1, so both copies have one
+    keep = add_incident(audit_store, "sec450 R1 report 7", 30)
+    extra = add_incident(audit_store, "sec450 R1 report 7", 29)
+    add_evidence(audit_store, keep, 1)
+    add_evidence(audit_store, extra, 1)
+    plan = plan_cleanup(audit_store)
+    assert [d["incidentId"] for d in plan["delete"]] == [extra]
+    assert plan["needsManualReview"] == []
+    apply_cleanup(audit_store, plan)
+    assert sources(audit_store) == {keep: "team102:report:7"}
+    assert evidence_count(audit_store) == 1  # the deleted copy's revision 1 went with it
+
+
+def test_added_or_corrected_evidence_is_history(audit_store):
+    plain = add_incident(audit_store, "sec450 R1 report 8", 30)
+    noted = add_incident(audit_store, "sec450 R1 report 8", 29)
+    corrected = add_incident(audit_store, "sec450 R1 report 8", 28)
+    add_evidence(audit_store, noted, 1)
+    add_evidence(audit_store, noted, 2, kind="note")
+    first = add_evidence(audit_store, corrected, 1)
+    add_evidence(audit_store, corrected, 2, supersedes=first)
+    plan = plan_cleanup(audit_store)
+    assert plan["relabel"][0]["incidentId"] == noted  # oldest copy with history is kept
+    assert plan["delete"][0]["incidentId"] == plain
+    manual = plan["needsManualReview"]
+    assert [m["incidentId"] for m in manual] == [corrected]
+    assert manual[0]["history"] == {"incident_evidence": 1}
+
+
+def test_any_audit_event_keeps_a_copy_out_of_deletion(audit_store):
+    keep = add_incident(audit_store, "sec450 R1 report 9", 30, state="MATERIAL_CONFIRMED")
+    add_review(audit_store, keep)
+    by_incident = add_incident(audit_store, "sec450 R1 report 9", 29)
+    by_entity = add_incident(audit_store, "sec450 R1 report 9", 28)
+    plain = add_incident(audit_store, "sec450 R1 report 9", 27)
+    add_audit_event(audit_store, "incident.created", incident_id=by_incident)
+    add_audit_event(audit_store, "relation.added", incident_id=keep, entity_id=by_entity)
+    plan = plan_cleanup(audit_store)
+    assert [d["incidentId"] for d in plan["delete"]] == [plain]
+    manual = {m["incidentId"]: m["history"] for m in plan["needsManualReview"]}
+    assert manual == {by_incident: {"audit_events": 1}, by_entity: {"audit_events": 1}}
+
+
+def test_apply_stops_if_an_audit_event_appeared(audit_store):
+    add_incident(audit_store, "sec450 R1 report 10", 30)
+    extra = add_incident(audit_store, "sec450 R1 report 10", 29)
+    plan = plan_cleanup(audit_store)
+    add_audit_event(audit_store, "evidence.added", incident_id=extra)
+    before = sources(audit_store)
+    with pytest.raises(RuntimeError, match="history"):
+        apply_cleanup(audit_store, plan)
+    assert sources(audit_store) == before
+
+
+def test_audit_tables_are_picked_up_from_the_database(audit_store):
+    # sanity check that the fixture made (or found) the evidence-audit tables
+    assert {"incident_evidence", "audit_events"} <= set(inspect(audit_store).get_table_names())
