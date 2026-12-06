@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
+from auth.web import mount_auth
 from triage import assess_log
 from disclosure_templates import build_draft
 from request_models import CreateIncident, ReviewRequest, LinkRequest
@@ -476,9 +477,11 @@ app.openapi = contract_openapi
 # default configuration has no outbound gateway or project suite and cannot
 # prepare or execute a target until those adapters are explicitly supplied.
 app.mount("/tester", create_tester_app())
+if auth_origin := os.environ.get("AUTH_ORIGIN"):
+    mount_auth(app, engine, auth_origin)
 
 
-def create_incident_app(database_engine=None):
+def create_incident_app(database_engine=None, *, auth_origin=None):
     """Build an independent facade over the same incident routes.
 
     Each facade has its own state, middleware, OpenAPI cache and dependency
@@ -495,4 +498,6 @@ def create_incident_app(database_engine=None):
     for middleware in reversed(app.user_middleware):
         application.add_middleware(middleware.cls, *middleware.args, **middleware.kwargs)
     application.openapi = lambda: contract_openapi(application)
+    if auth_origin is not None:
+        mount_auth(application, application.state.database_engine, auth_origin)
     return application

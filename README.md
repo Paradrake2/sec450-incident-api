@@ -20,9 +20,10 @@ A REST API for receiving, storing, assessing, and reviewing cybersecurity incide
 
 ## Current implementation
 
-The [account foundation](docs/authentication.md) provides password hashing,
-account and role storage, and an operator command to provision the first
-administrator. Existing endpoints still accept unauthenticated requests.
+[Account authentication](docs/authentication.md) supports browser login, logout,
+and session lookup under `/auth`. Existing incident endpoints still accept
+unauthenticated requests. Operators can provision the first administrator with
+`python -m create_admin`.
 
 The backend supports incident submission, persistent storage, retrieval, state tracking, and deterministic assessment. Human reviews have append-only history, related-incident links are stored symmetrically, and each generated non-final disclosure draft is preserved. The configured `delivery_app` entry point adds isolated course-system sessions and a real HTTP incident suite. The standalone `main:app` still exposes an unconfigured tester foundation. Swagger provides interactive developer/tester pages; a product dashboard, reviewer UI, evidence revisions, authenticated reviewer access, and deadline tracking remain planned work. See the [local walkthrough](docs/local-walkthrough.md) and [implementation status and decisions](docs/implementation-status.md). Local verification is complete for the recorded checkpoint; deployed and cross-team completion remain separate.
 

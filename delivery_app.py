@@ -28,8 +28,8 @@ from tester_targets import ApprovedTargets
 
 
 DEFAULT_ORIGIN = "https://sec450-incident-api.onrender.com"
-PEER_BASE = "https://seclog.redinbo.win"
-MAX_SESSIONS = 32
+PEER_BASE = "https://seclog.redinbo.win/system"
+MAX_SESSIONS = 256
 SETUP_SECONDS = 30
 RUN_SECONDS = 90
 log = logging.getLogger("sec450.delivery")
@@ -70,7 +70,7 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
     system_base = ApprovedTargets((public_base_url.rstrip("/") + "/system",), allow_loopback=local).targets[0]
     if not local and not system_base.startswith("https://"):
         raise ValueError("Public delivery requires HTTPS")
-    normal = create_incident_app(database_engine)
+    normal = create_incident_app(database_engine, auth_origin=public_base_url)
     isolated = create_incident_app(database_engine)
     profile = load_fixture_profile()
     if registry is None:

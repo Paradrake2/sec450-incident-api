@@ -99,24 +99,30 @@ def _revoke_sessions(session, user_id, now):
     ).values(revoked_at=now)).rowcount
 
 
+@contextmanager
+def account_write(sessions):
+    """Serialize account mutations and session issuance against each other."""
+    with sessions.begin() as session:
+        # First statement, before any invariant reads. PostgreSQL serializes
+        # on the built-in administrator row. SQLite reserves its write lock.
+        # An actual UPDATE also makes stale repeatable-read writers fail.
+        locked = session.execute(update(Role).where(
+            Role.name == RoleName.ADMINISTRATOR,
+        ).values(description=Role.description))
+        if locked.rowcount != 1:
+            raise AccountError("The product database is missing the administrator role")
+        yield session
+
+
+
 class AccountService:
     """Write operations own their transaction. Bind this service to the product engine."""
 
     def __init__(self, engine):
         self._sessions = sessionmaker(bind=engine, expire_on_commit=False)
 
-    @contextmanager
     def _write(self):
-        with self._sessions.begin() as session:
-            # First statement, before any invariant reads. PostgreSQL serializes
-            # on the built-in administrator row. SQLite reserves its write lock.
-            # An actual UPDATE also makes stale repeatable-read writers fail.
-            locked = session.execute(update(Role).where(
-                Role.name == RoleName.ADMINISTRATOR,
-            ).values(description=Role.description))
-            if locked.rowcount != 1:
-                raise AccountError("The product database is missing the administrator role")
-            yield session
+        return account_write(self._sessions)
 
     @staticmethod
     def _require_user(session, user_id):
