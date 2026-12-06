@@ -171,7 +171,7 @@ def evidence_as_of(items, revision):
     return [item["content"] for item in upto if item["id"] not in replaced]
 
 
-def test_review_revision_identifies_exactly_what_the_reviewer_saw():
+def test_review_records_evidence_revision_at_submission():
     with TestClient(app) as client:
         client.post("/api/v1/test/reset")
         ident = create(client, "original log")
@@ -181,11 +181,26 @@ def test_review_revision_identifies_exactly_what_the_reviewer_saw():
         client.post(f"/api/v1/incidents/{ident}/evidence", json={
             "content": "40 hosts", "supersedesEvidenceId": note["id"], "reason": "full scan"})
         client.post(f"/api/v1/incidents/{ident}/review", json={"decision": "MATERIAL", "reviewer": "r"})
-        seen = [e["detail"]["evidenceRevision"] for e in events(client, ident) if e["action"] == "review.recorded"]
+        at_submission = [e["detail"]["evidenceRevision"] for e in events(client, ident)
+                         if e["action"] == "review.recorded"]
         items = evidence(client, ident)
-        assert [evidence_as_of(items, revision) for revision in seen] == [
+        assert [evidence_as_of(items, revision) for revision in at_submission] == [
             ["original log", "3 hosts"], ["original log", "40 hosts"],
         ]
+
+
+def test_revision_at_submission_can_be_newer_than_what_the_reviewer_opened():
+    """Known limit (#19): the server can't know which revision the reviewer opened."""
+    with TestClient(app) as client:
+        client.post("/api/v1/test/reset")
+        ident = create(client)
+        assert client.post(f"/api/v1/incidents/{ident}/assessment").status_code == 200
+        client.post(f"/api/v1/incidents/{ident}/evidence", json={"content": "3 hosts"})
+        opened = evidence(client, ident)[-1]["revision"]  # reviewer loads revision 2
+        client.post(f"/api/v1/incidents/{ident}/evidence", json={"content": "40 hosts"})  # revision 3 lands
+        client.post(f"/api/v1/incidents/{ident}/review", json={"decision": "NOT_MATERIAL", "reviewer": "r"})
+        [review] = [e for e in events(client, ident) if e["action"] == "review.recorded"]
+        assert (opened, review["detail"]["evidenceRevision"]) == (2, 3)
 
 
 def test_checker_passes_a_clean_store():

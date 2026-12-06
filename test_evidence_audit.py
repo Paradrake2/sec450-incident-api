@@ -222,7 +222,7 @@ def test_every_accepted_write_is_audited_with_state_changes():
         assert by_action["disclosure.generated"]["detail"] == {"evidenceRevision": 2}
         assert by_action["relation.added"]["detail"] == {"otherIncidentId": b}
         assert actions(client, b) == ["incident.created", "relation.added"]
-        # Evidence added after the decision makes the review stale.
+        # Evidence added after submission leaves the review's revision behind.
         add(client, a, content="Later forensic report")
         assert evidence(client, a)[-1]["revision"] > by_action["review.recorded"]["detail"]["evidenceRevision"]
         # Rejected writes leave no events.

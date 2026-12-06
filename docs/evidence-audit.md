@@ -51,9 +51,9 @@ The `audit_events` table is also append-only. Each accepted write stages one eve
 | --- | --- | --- |
 | Create (new incident only) | `incident.created` | `source`, `contentSha256` |
 | Assessment | `incident.assessed` | `fromState`, `toState`, `potentiallyMaterial` |
-| Review | `review.recorded` | `decision`, `submittedReviewer`, `fromState`, `toState`, `evidenceRevision` |
+| Review | `review.recorded` | `decision`, `submittedReviewer`, `fromState`, `toState`, `evidenceRevision` (at submission) |
 | Related link | `relation.added` | `otherIncidentId` |
-| Disclosure draft | `disclosure.generated` | `evidenceRevision` |
+| Disclosure draft | `disclosure.generated` | `evidenceRevision` (at generation) |
 | Evidence | `evidence.added` / `evidence.corrected` | `revision`, `supersedesEvidenceId`, `contentSha256` |
 | Team 102 import | `report.imported` | `observationId`, `incidentCreated`, `snapshotCreated`, `evidenceId` |
 
@@ -61,7 +61,7 @@ The `audit_events` table is also append-only. Each accepted write stages one eve
 
 `GET /api/v1/incidents/{incidentId}/audit` returns the events oldest first: `id`, `recordedAt`, `action`, `entityId`, `actor`, `detail`.
 
-**Staleness:** a review or draft is based on stale evidence when its `evidenceRevision` is lower than the incident's current evidence revision.
+**Evidence revision at submission:** `evidenceRevision` is the incident's latest evidence revision when the review was saved or the draft was generated. For a draft, that is exactly the evidence it was built from. For a review, it is **not necessarily the revision the reviewer opened**: if evidence is added after the reviewer loads the incident but before they submit, the event records the newer revision. So a review whose `evidenceRevision` is lower than the current revision is definitely stale, but a matching number doesn't prove the reviewer saw the latest evidence. Issue #19 tracks having the dashboard send the revision it showed the reviewer, and rejecting the review if newer evidence exists.
 
 ## Consistency check
 
@@ -89,5 +89,6 @@ Routes record `request.state.actor` as `actor` and as `submittedBy` on evidence.
 
 - **Append-only** describes application behavior: no code path updates or deletes these rows except the synthetic `POST /api/v1/test/reset`, which clears everything. A test enforces this. It does not protect against a database owner, and there is no hash chain.
 - **Not audited:** reads, and `team102_import` without `--create-incident`. That path already records every fetch as a source observation.
+- **Review revision** is recorded at submission, not as opened by the reviewer (#19).
 - **History before this change** cannot be reconstructed. The startup backfill adds revision 1 but writes no audit events.
 - **Schema:** migration `0004_evidence_audit` creates both tables, or accepts them if startup already created them with matching columns. Run `python -m migration_tools upgrade` before using the Team 102 importer.

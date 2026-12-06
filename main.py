@@ -404,6 +404,7 @@ def review(request: Request, prepared=Depends(prepare_review), session: Session 
     if result.rowcount != 1:
         error("INVALID_STATE", "Review is not permitted in current state", 409)
     review_id = str(uuid4())
+    # Revision at submission, not necessarily the one the reviewer opened (#19).
     evidence_revision = current_revision(session, row.id)
     session.add(ReviewRow(id=review_id, incident_id=row.id, decision=data.decision,
                           reviewer=data.reviewer, rationale=data.rationale, reviewed_at=reviewed_at))
