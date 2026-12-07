@@ -15,6 +15,7 @@ from starlette.datastructures import State
 from test_api import TestClient, app, new_incident
 import main
 from migration_tools import LEGACY_TABLES, REPORT_IMPORT_TABLES
+from auth.models import Base as AuthBase
 from testing_database import disposable_engine
 
 
@@ -149,7 +150,7 @@ def test_startup_creates_tables_only_in_selected_store(stores):
     with TestClient(app) as client:
         assert client.get("/api/v1/incidents").json() == []
         assert set(inspect(stores["alternate"]).get_table_names()) == (
-            set(main.Base.metadata.tables) | REPORT_IMPORT_TABLES | {"alembic_version"}
+            set(main.Base.metadata.tables) | set(AuthBase.metadata.tables) | REPORT_IMPORT_TABLES | {"alembic_version"}
         )
         assert inspect(stores["normal"]).get_table_names() == []
 
