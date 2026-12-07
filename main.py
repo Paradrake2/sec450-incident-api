@@ -505,4 +505,6 @@ def create_incident_app(database_engine=None, *, auth_origin=None):
     if auth_origin is not None:
         mount_auth(application, application.state.database_engine, auth_origin)
         mount_dashboard(application)
+        from auth.admin_web import mount_admin
+        mount_admin(application, application.state.database_engine)
     return application
