@@ -201,12 +201,16 @@ def test_delivery_auth_is_product_only_with_loopback_cookie(product, tmp_path):
         assert client.post("/system/test/setup", json={"session_id": "auth", "setup": {}}).status_code == 201
         assert client.get("/system/auth/me").status_code == 404
         assert client.post("/tester/auth/login").status_code == 404
-        assert client.get("/api/v1/incidents").status_code == 200
+        assert client.get("/api/v1/incidents").status_code == 401
+        assert client.get("/api/v1/incidents", headers={"X-Test-Session-Id": "auth"}).status_code == 401
         response = _login(client, origin=origin)
         assert response.status_code == 200
         assert "sec450_local_session=" in response.headers["set-cookie"]
         assert "secure" not in response.headers["set-cookie"].lower()
         assert client.get("/auth/me").status_code == 200
+        assert client.get("/api/v1/incidents").status_code == 200
+        assert client.post("/api/v1/test/reset", headers={"Origin": origin, "X-CSRF-Token": response.json()["csrf_token"]}).status_code == 403
+        assert client.get("/system/api/v1/incidents", headers={"X-Test-Session-Id": "auth"}).status_code == 200
 
 
 @pytest.mark.parametrize("origin", [
