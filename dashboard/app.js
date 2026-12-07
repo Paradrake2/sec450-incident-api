@@ -65,7 +65,8 @@ function section(parent, title, value) {
 }
 async function show(id) {
     const epoch = generation, path = base + "/" + encodeURIComponent(id);
-    const [i, reviews, drafts] = await Promise.all([api(path), api(path+"/reviews"), api(path+"/disclosures")]);
+    const [i, reviews, drafts, evidence, audit] = await Promise.all([api(path), api(path+"/reviews"), api(path+"/disclosures"), api(path+"/evidence"), api(path+"/audit")]);
+    const revision = Math.max(0, ...evidence.map(e=>e.revision));
     if (!user || epoch !== generation) return;
     selected = id;
     const d = $("detail"); d.replaceChildren();
@@ -76,6 +77,33 @@ async function show(id) {
     section(d, "Related incidents", i.relatedIncidentIds);
     section(d, "Human review history", reviews.map(r=>r.decision+" — "+r.reviewer+" — "+r.reviewedAt+"\n"+(r.rationale||"No rationale supplied")).join("\n\n") || "No reviews");
     section(d, "Disclosure drafts — not final", drafts.map(r=>r.generatedAt+"\n"+r.draft).join("\n\n") || "No drafts");
+    const ep = node("section",undefined,d); node("h3","Evidence history — revision "+revision,ep);
+    for(const e of evidence){
+        const item=node("section",undefined,ep);
+        node("h4","Revision "+e.revision+" · "+e.kind+(e.supersededByEvidenceId?" (superseded)":""),item);
+        node("p",(e.submittedBy||"Unattributed")+" · "+e.submittedAt,item);
+        node("pre",e.content,item);
+        if(e.reason) node("p","Reason: "+e.reason,item);
+    }
+    section(d,"Audit history",audit.map(e=>e.recordedAt+" · "+e.action+" · "+(e.actor||"Unattributed")+"\n"+JSON.stringify(e.detail,null,2)).join("\n\n")||"No audit events");
+    if(i.state!=="CLOSED" && user.roles.some(r=>["CONTRIBUTOR","REVIEWER","ADMINISTRATOR"].includes(r))){
+        const f=node("form",undefined,ep);
+        const target=node("select",undefined,node("label","Evidence operation",f));
+        node("option","Append evidence note",target).value="";
+        for(const e of evidence.filter(e=>!e.supersededByEvidenceId)) node("option","Correct revision "+e.revision,target).value=e.id;
+        const content=field(f,"Evidence content","textarea"), reason=field(f,"Reason (required for corrections)");
+        content.required=true; content.maxLength=100000; reason.maxLength=2000;
+        node("button","Save evidence",f);
+        f.addEventListener("submit",event=>{event.preventDefault();run(async()=>{
+            const body={content:content.value};
+            if(reason.value.trim()) body.reason=reason.value;
+            if(target.value){
+                if(!reason.value.trim()) throw Error("A reason is required when correcting evidence.");
+                body.supersedesEvidenceId=target.value;
+            }
+            await api(path+"/evidence","POST",body); await show(id); notice("Evidence saved.");
+        });});
+    }
     if (!user.roles.some(r => ["REVIEWER","ADMINISTRATOR"].includes(r))) return;
     const actions = node("section", undefined, d); node("h3", "Review actions", actions);
     const action = (label, suffix, body) => {
@@ -90,8 +118,8 @@ async function show(id) {
     if (i.state === "RECEIVED") action("Run assessment","/assessment");
     if (["POTENTIALLY_MATERIAL","UNDER_REVIEW","NOT_MATERIAL"].includes(i.state)) {
         const label = node("label","Review rationale",actions), rationale = node("textarea",undefined,label);
-        action("Confirm material","/review",()=>({decision:"MATERIAL",reviewer:user.username,rationale:rationale.value}));
-        if (i.state !== "NOT_MATERIAL") action("Mark not material","/review",()=>({decision:"NOT_MATERIAL",reviewer:user.username,rationale:rationale.value}));
+        action("Confirm material","/review",()=>({decision:"MATERIAL",reviewer:user.username,rationale:rationale.value,evidenceRevision:revision}));
+        if (i.state !== "NOT_MATERIAL") action("Mark not material","/review",()=>({decision:"NOT_MATERIAL",reviewer:user.username,rationale:rationale.value,evidenceRevision:revision}));
     }
     if (i.state === "MATERIAL_CONFIRMED") action("Generate non-final draft","/disclosure");
     if (i.state !== "CLOSED") {
