@@ -343,4 +343,4 @@ def test_course_startup_does_not_create_private_report_import_tables(tmp_path):
 
     with disposable_engine(tmp_path) as empty:
         initialize_course_database(empty)
-        assert set(inspect(empty).get_table_names()) == LEGACY_TABLES | {"auth_users"}
+        assert set(inspect(empty).get_table_names()) == LEGACY_TABLES | {"auth_users", "incident_evidence", "audit_events"}
