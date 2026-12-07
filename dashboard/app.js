@@ -63,10 +63,10 @@ async function show(id) {
     node("h2", i.title, d); node("p", i.state + " | " + i.id, d);
     section(d, "Submitted evidence (unverified)", i.log);
     section(d, "Incident metadata", {source:i.source, occurredAt:i.occurredAt, createdAt:i.createdAt});
-    section(d, "Automated assessment", i.assessment ?? "Not assessed");
+    section(d, "Automated assessment", i.assessment ? (i.assessment.potentiallyMaterial ? "Potentially material" : "Not flagged as material") + "\n" + i.assessment.explanation + "\nIndicators: " + i.assessment.indicators.join(", ") : "Not assessed");
     section(d, "Related incidents", i.relatedIncidentIds);
-    section(d, "Human review history", reviews);
-    section(d, "Disclosure drafts — not final", drafts);
+    section(d, "Human review history", reviews.map(r=>r.decision+" — "+r.reviewer+" — "+r.reviewedAt+"\n"+(r.rationale||"No rationale supplied")).join("\n\n") || "No reviews");
+    section(d, "Disclosure drafts — not final", drafts.map(r=>r.generatedAt+"\n"+r.draft).join("\n\n") || "No drafts");
     if (!user.roles.some(r => ["REVIEWER","ADMINISTRATOR"].includes(r))) return;
     const actions = node("section", undefined, d); node("h3", "Review actions", actions);
     const action = (label, suffix, body) => {
@@ -157,3 +157,17 @@ async function accountsPanel(){
     }
 }
 $("accounts").addEventListener("click",()=>run(accountsPanel));
+
+$("change-password").addEventListener("click",()=>run(async()=>{
+    const d=panel("Change password"), f=node("form",undefined,d);
+    const current=field(f,"Current password","password"), next=field(f,"New password (at least 15 characters)","password"), again=field(f,"Confirm new password","password");
+    current.required=next.required=again.required=true; next.minLength=15;
+    current.autocomplete="current-password"; next.autocomplete=again.autocomplete="new-password";
+    node("button","Change password and sign out",f);
+    f.addEventListener("submit",e=>{e.preventDefault();run(async()=>{
+        if(next.value!==again.value) throw Error("Passwords do not match.");
+        const body={current_password:current.value,new_password:next.value};
+        current.value=next.value=again.value="";
+        await api("/account/password","POST",body); signedOut(); notice("Password changed. Sign in again.");
+    });});
+}));
