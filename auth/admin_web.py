@@ -7,7 +7,8 @@ from auth.models import User, RoleName
 from auth.service import AccountService, AccountError
 from auth.passwords import PasswordPolicyError
 from auth.permissions import admin_access
-from auth.web import require_authenticated_user
+from auth.web import require_authenticated_user, require_csrf
+from fastapi.responses import JSONResponse
 
 
 class NewAccount(BaseModel):
@@ -21,6 +22,12 @@ class NewAccount(BaseModel):
 class RoleChange(BaseModel):
     role: RoleName
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
 
 
 class PasswordReset(BaseModel):
@@ -40,6 +47,13 @@ def mount_admin(app, engine):
             return fn()
         except (AccountError, PasswordPolicyError) as exc:
             raise HTTPException(400, str(exc)) from None
+
+    @app.post("/account/password", include_in_schema=False)
+    def change_password(data: PasswordChange, actor=Depends(require_csrf)):
+        perform(lambda: service.change_password(actor.id, data.current_password, data.new_password))
+        response = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        response.delete_cookie(app.state.session_cookie, path="/", secure=app.state.auth_origin.startswith("https://"), httponly=True, samesite="lax")
+        return response
 
     @app.get("/accounts", dependencies=[Depends(read_admin)], include_in_schema=False)
     def accounts():
