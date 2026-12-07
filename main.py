@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from auth.web import mount_auth
+from auth.permissions import read_access, submit_access, review_access, admin_access
 from triage import assess_log
 from disclosure_templates import build_draft
 from request_models import CreateIncident, ReviewRequest, LinkRequest
@@ -278,9 +279,9 @@ async def require_json(request, call_next):
 def health():
     return {"status": "ok"}
 
-@app.post("/api/v1/test/reset", status_code=204, responses=ERROR_500)
+@app.post("/api/v1/test/reset", dependencies=[Depends(admin_access)], status_code=204, responses=ERROR_500)
 def reset(request: Request, session: Session = Depends(get_session)):
-    # WARNING: Spec requires unauthenticated reset. Deploy only with synthetic demo data.
+    # Product reset requires administrator authorization; isolated course reset remains compatible.
     session.execute(delete(DisclosureRow))
     session.execute(delete(RelationRow))
     session.execute(delete(ReviewRow))
@@ -291,7 +292,7 @@ def reset(request: Request, session: Session = Depends(get_session)):
     session.commit()
     return Response(status_code=204)
 
-@app.post("/api/v1/incidents", status_code=201, response_model=IncidentResponse, responses={
+@app.post("/api/v1/incidents", dependencies=[Depends(submit_access)], status_code=201, response_model=IncidentResponse, responses={
     200: {"model": IncidentResponse, "description": "Existing Team 102 report incident"},
     **ERROR_400, **ERROR_415, **ERROR_500,
 })
@@ -308,7 +309,7 @@ def create_incident(data: CreateIncident, response: Response, session: Session =
 
 STATES = {"RECEIVED", "UNDER_REVIEW", "POTENTIALLY_MATERIAL", "NOT_MATERIAL", "MATERIAL_CONFIRMED", "CLOSED"}
 
-@app.get("/api/v1/incidents", response_model=list[IncidentResponse], responses={**ERROR_400, **ERROR_500})
+@app.get("/api/v1/incidents", dependencies=[Depends(read_access)], response_model=list[IncidentResponse], responses={**ERROR_400, **ERROR_500})
 def list_incidents(state: str | None = None, session: Session = Depends(get_session)):
     if state is not None and state not in STATES:
         error("INVALID_REQUEST", "Unknown incident state", 400, "state")
@@ -317,11 +318,11 @@ def list_incidents(state: str | None = None, session: Session = Depends(get_sess
         query = query.where(IncidentRow.state == state)
     return [serialize(row, session) for row in session.scalars(query)]
 
-@app.get("/api/v1/incidents/{incidentId}", response_model=IncidentResponse, responses={**ERROR_404, **ERROR_500})
+@app.get("/api/v1/incidents/{incidentId}", dependencies=[Depends(read_access)], response_model=IncidentResponse, responses={**ERROR_404, **ERROR_500})
 def get_one(incident_id: str = PathParam(alias="incidentId"), session: Session = Depends(get_session)):
     return serialize(get_incident(session, incident_id), session)
 
-@app.post("/api/v1/incidents/{incidentId}/assessment", response_model=AssessmentResponse, responses={**ERROR_404, **ERROR_409, **ERROR_500})
+@app.post("/api/v1/incidents/{incidentId}/assessment", dependencies=[Depends(review_access)], response_model=AssessmentResponse, responses={**ERROR_404, **ERROR_409, **ERROR_500})
 def assess(incident_id: str = PathParam(alias="incidentId"), session: Session = Depends(get_session)):
     row = get_incident(session, incident_id)
     if row.state != "RECEIVED":
@@ -356,15 +357,16 @@ def serialize_review(row):
 
 
 @app.post("/api/v1/incidents/{incidentId}/review", response_model=IncidentResponse, responses={**ERROR_400, **ERROR_404, **ERROR_409, **ERROR_415, **ERROR_500})
-def review(prepared=Depends(prepare_review), session: Session = Depends(get_session)):
+def review(actor=Depends(review_access), prepared=Depends(prepare_review), session: Session = Depends(get_session)):
     row, data = prepared
-    if not data.reviewer.strip():
+    reviewer = actor.username if actor is not None else data.reviewer
+    if not reviewer.strip():
         error("INVALID_REQUEST", "reviewer must not be blank", 400, "reviewer")
     if data.decision not in ALLOWED_REVIEW_DECISIONS.get(row.state, ()):
         error("INVALID_STATE", "Review is not permitted in current state", 409)
 
     reviewed_at = datetime.now(timezone.utc)
-    snapshot = {"decision": data.decision, "reviewer": data.reviewer,
+    snapshot = {"decision": data.decision, "reviewer": reviewer,
                 "rationale": data.rationale, "reviewedAt": stamp(reviewed_at)}
     # Apply the transition only if the state read above is still current. On
     # PostgreSQL a competing update is rechecked after its transaction finishes.
@@ -380,12 +382,13 @@ def review(prepared=Depends(prepare_review), session: Session = Depends(get_sess
     if result.rowcount != 1:
         error("INVALID_STATE", "Review is not permitted in current state", 409)
     session.add(ReviewRow(id=str(uuid4()), incident_id=row.id, decision=data.decision,
-                          reviewer=data.reviewer, rationale=data.rationale, reviewed_at=reviewed_at))
+                          reviewer=reviewer, reviewer_user_id=actor.id if actor is not None else None,
+                          rationale=data.rationale, reviewed_at=reviewed_at))
     session.commit()  # Record the decision and new state in one transaction.
     return serialize(row, session)
 
 
-@app.get("/api/v1/incidents/{incidentId}/reviews", response_model=list[ReviewHistoryResponse], responses={**ERROR_404, **ERROR_500})
+@app.get("/api/v1/incidents/{incidentId}/reviews", dependencies=[Depends(read_access)], response_model=list[ReviewHistoryResponse], responses={**ERROR_404, **ERROR_500})
 def list_reviews(incident_id: str = PathParam(alias="incidentId"), session: Session = Depends(get_session)):
     """Optional read-only history endpoint; original Incident response is unchanged."""
     get_incident(session, incident_id)
@@ -395,7 +398,7 @@ def list_reviews(incident_id: str = PathParam(alias="incidentId"), session: Sess
     )
     return [serialize_review(item) for item in reviews]
 
-@app.post("/api/v1/incidents/{incidentId}/related", response_model=IncidentResponse, responses={**ERROR_400, **ERROR_404, **ERROR_409, **ERROR_415, **ERROR_500})
+@app.post("/api/v1/incidents/{incidentId}/related", dependencies=[Depends(review_access)], response_model=IncidentResponse, responses={**ERROR_400, **ERROR_404, **ERROR_409, **ERROR_415, **ERROR_500})
 def relate(prepared=Depends(prepare_related), session: Session = Depends(get_session)):
     row, data = prepared
     other = get_incident(session, data.relatedIncidentId)
@@ -421,7 +424,7 @@ def serialize_disclosure(row):
             "generatedAt": stamp(row.generated_at), "final": False}
 
 
-@app.post("/api/v1/incidents/{incidentId}/disclosure", response_model=DisclosureResponse, responses={**ERROR_404, **ERROR_409, **ERROR_500})
+@app.post("/api/v1/incidents/{incidentId}/disclosure", dependencies=[Depends(review_access)], response_model=DisclosureResponse, responses={**ERROR_404, **ERROR_409, **ERROR_500})
 def disclosure(incident_id: str = PathParam(alias="incidentId"), session: Session = Depends(get_session)):
     row = get_incident(session, incident_id)
     if row.state != "MATERIAL_CONFIRMED" or not row.review:
@@ -444,7 +447,7 @@ def disclosure(incident_id: str = PathParam(alias="incidentId"), session: Sessio
     return serialize_disclosure(record)
 
 
-@app.get("/api/v1/incidents/{incidentId}/disclosures", response_model=list[DisclosureHistoryResponse], responses={**ERROR_404, **ERROR_500})
+@app.get("/api/v1/incidents/{incidentId}/disclosures", dependencies=[Depends(read_access)], response_model=list[DisclosureHistoryResponse], responses={**ERROR_404, **ERROR_500})
 def list_disclosures(incident_id: str = PathParam(alias="incidentId"), session: Session = Depends(get_session)):
     """Optional history endpoint; not part of the common pod contract."""
     get_incident(session, incident_id)
