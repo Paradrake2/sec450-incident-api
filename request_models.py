@@ -91,3 +91,27 @@ class LinkRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     relatedIncidentId: str = Field(min_length=1)
+
+
+class EvidenceRequest(BaseModel):
+    """Add a text note, or correct earlier evidence by superseding it."""
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(min_length=1, max_length=100_000)
+    supersedesEvidenceId: str | SkipJsonSchema[None] = Field(
+        default=None,
+        min_length=1,
+        validate_default=False,
+        json_schema_extra=_remove_default,
+    )
+    reason: str | SkipJsonSchema[None] = Field(
+        default=None,
+        max_length=2000,
+        validate_default=False,
+        json_schema_extra=_remove_default,
+    )
+
+    @field_validator("supersedesEvidenceId", "reason", mode="before")
+    @classmethod
+    def optional_not_null(cls, value):
+        return _reject_explicit_null(value)
