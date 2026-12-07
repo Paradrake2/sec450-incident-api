@@ -8,7 +8,7 @@ function node(tag, text, parent) {
     if (parent) parent.append(el);
     return el;
 }
-function notice(message = "") { $("notice").textContent = message; }
+function notice(message = "", failed = false) { const n = $("notice"); n.textContent = message; n.classList.toggle("error", failed); if (failed) n.scrollIntoView({block:"nearest"}); }
 function signedOut() {
     generation++; user = null; incidents = []; selected = null;
     $("queue").replaceChildren(); $("detail").replaceChildren(); $("count").textContent = "";
@@ -22,14 +22,23 @@ async function api(path, method = "GET", body) {
     if (method !== "GET" && user) headers["X-CSRF-Token"] = user.csrf_token;
     const response = await fetch(path, {method, headers, credentials:"same-origin", cache:"no-store",
         redirect:"error", body:body === undefined ? undefined : JSON.stringify(body)});
-    if (response.status === 401) { signedOut(); throw Error("Sign in again to continue."); }
-    if (!response.ok) { const error = await response.json().catch(()=>({})); throw Error(typeof error.message === "string" ? error.message : typeof error.detail === "string" ? error.detail : "Request failed (" + response.status + "). Check permissions or refresh the incident."); }
+    if (response.status === 401) { signedOut(); throw Error(path === "/auth/login" ? "Invalid username or password, or account unavailable." : "Sign in again to continue."); }
+    if (!response.ok) {
+        const error = await response.json().catch(()=>({}));
+        const detail = error.detail;
+        const message = typeof error.message === "string" ? error.message :
+            typeof detail === "string" ? detail :
+            typeof detail?.message === "string" ? detail.message :
+            Array.isArray(detail) ? detail.map(e => (e.loc || []).filter(k=>k!=="body").join(".") + ": " + (e.msg || "Invalid value")).join("; ") :
+            "Request failed (" + response.status + "). Check permissions or refresh the incident.";
+        throw Error(message);
+    }
     return response.status === 204 ? null : response.json();
 }
 async function run(fn) {
     if (busy) return;
     busy = true; notice("");
-    try { await fn(); } catch (error) { notice(error.message); } finally { busy = false; }
+    try { await fn(); } catch (error) { notice(error.message || "An unexpected error occurred.", true); } finally { busy = false; }
 }
 function renderQueue() {
     const query = $("search").value.toLowerCase(), state = $("state").value;
@@ -107,7 +116,7 @@ $("logout").addEventListener("click",()=>run(async()=>{await api("/auth/logout",
 $("refresh").addEventListener("click",()=>run(async()=>{await refresh(); if(selected) await show(selected);}));
 $("search").addEventListener("input",renderQueue);
 $("state").addEventListener("change",renderQueue);
-run(async()=>{try { await enter(await api("/auth/me")); } catch(error) { if(user) throw error; notice(""); }});
+run(async()=>{try { await enter(await api("/auth/me")); } catch(error) { if(error.message !== "Sign in again to continue.") throw error; }});
 
 function field(parent, label, type="text") {
     const l = node("label",label,parent);
@@ -144,7 +153,7 @@ async function accountsPanel(){
         node("p",(u.active?"Active":"Disabled")+" | "+u.roles.join(", "),p);
         const role=node("select",undefined,node("label","Role",p));
         for(const r of ["CONTRIBUTOR","REVIEWER","ADMINISTRATOR"]) node("option",r,role);
-        const reason=field(p,"Reason"), pw=field(p,"New password","password");
+        const reason=field(p,"Reason (optional)"), pw=field(p,"New password","password");
         const act=(label,suffix,body)=>{const b=node("button",label,p); b.addEventListener("click",()=>run(async()=>{
             if(!confirm(label+" for "+u.username+"?")) return;
             await api("/accounts/"+encodeURIComponent(u.id)+"/"+suffix,"POST",body?body():undefined);
