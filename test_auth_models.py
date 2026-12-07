@@ -29,7 +29,7 @@ def product(tmp_path):
 
 
 def test_predefined_roles_are_initialized_idempotently(product):
-    revision = ScriptDirectory.from_config(migration_config()).get_current_head()
+    revision = "0004_account_foundation"
     migration = ScriptDirectory.from_config(migration_config()).get_revision(revision).module
     with product.begin() as connection:
         roles = sa.select(Role.__table__).order_by(Role.id)
