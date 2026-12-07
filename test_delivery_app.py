@@ -9,6 +9,8 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 import main
+from auth.models import RoleName
+from auth.service import AccountService
 from course_fixtures import load_fixture_profile, make_fixture_seed
 from delivery_app import build_delivery_app
 from system_sessions import SystemSessionRegistry, course_store_factory
@@ -30,6 +32,18 @@ GAPS = {
     "plan.server-failure-responses",
     "plan.disclosure-quality",
 }
+
+
+async def authenticate_product(client, engine):
+    accounts = AccountService(engine)
+    account = accounts.create_user(username="delivery-admin", email="delivery-admin@example.test",
+                                   display_name="Delivery test administrator",
+                                   password="synthetic delivery password")
+    accounts.assign_role(account.id, RoleName.ADMINISTRATOR, reason="Synthetic delivery test")
+    response = await client.post("/auth/login", headers={"Origin": ORIGIN},
+                                 json={"identifier": "delivery-admin", "password": "synthetic delivery password"})
+    assert response.status_code == 200, response.text
+    client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf_token"]})
 
 
 class ComposedTransport(httpx.AsyncBaseTransport):
@@ -85,6 +99,7 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 transport=httpx.ASGITransport(app=application), base_url=ORIGIN
             ) as client,
         ):
+            await authenticate_product(client, normal)
             created = await client.post("/api/v1/incidents", json=BODY)
             assert created.status_code == 201
             sentinel = created.json()
@@ -159,6 +174,7 @@ def test_course_reset_restores_candidate_fixtures_and_keeps_other_sessions(deliv
                 transport=httpx.ASGITransport(app=application), base_url=ORIGIN
             ) as client,
         ):
+            await authenticate_product(client, _normal)
             assert (
                 await client.post("/api/v1/incidents", json=BODY)
             ).status_code == 201
@@ -290,6 +306,8 @@ def test_course_requests_fail_closed_before_setup_and_for_unknown_header(deliver
                 headers={"X-Test-Session-Id": "not-prepared"},
             )
             assert unknown.status_code == 404 and unknown.json()["source"] == "system"
+            assert (await client.get("/api/v1/incidents")).status_code == 401
+            await authenticate_product(client, _normal)
             assert (await client.get("/api/v1/incidents")).json() == []
             assert (
                 await client.post("/tester/test/setup", json={"target_url": ORIGIN})

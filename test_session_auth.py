@@ -201,12 +201,16 @@ def test_delivery_auth_is_product_only_with_loopback_cookie(product, tmp_path):
         assert client.post("/system/test/setup", json={"session_id": "auth", "setup": {}}).status_code == 201
         assert client.get("/system/auth/me").status_code == 404
         assert client.post("/tester/auth/login").status_code == 404
-        assert client.get("/api/v1/incidents").status_code == 200
+        assert client.get("/api/v1/incidents").status_code == 401
+        assert client.get("/api/v1/incidents", headers={"X-Test-Session-Id": "auth"}).status_code == 401
         response = _login(client, origin=origin)
         assert response.status_code == 200
         assert "sec450_local_session=" in response.headers["set-cookie"]
         assert "secure" not in response.headers["set-cookie"].lower()
         assert client.get("/auth/me").status_code == 200
+        assert client.get("/api/v1/incidents").status_code == 200
+        assert client.post("/api/v1/test/reset", headers={"Origin": origin, "X-CSRF-Token": response.json()["csrf_token"]}).status_code == 403
+        assert client.get("/system/api/v1/incidents", headers={"X-Test-Session-Id": "auth"}).status_code == 200
 
 
 @pytest.mark.parametrize("origin", [
@@ -216,3 +220,41 @@ def test_delivery_auth_is_product_only_with_loopback_cookie(product, tmp_path):
 def test_auth_rejects_unsafe_origin_configuration(origin):
     with pytest.raises(ValueError):
         create_incident_app(auth_origin=origin)
+
+
+def test_product_incident_roles_and_reviewer_attribution(product):
+    from main import ReviewRow
+    engine, accounts, reviewer = product
+    contributor = accounts.create_user(username="contributor", email="contributor@example.test",
+                                       display_name="Contributor", password=PASSWORD)
+    accounts.assign_role(contributor.id, RoleName.CONTRIBUTOR, reason="Synthetic test")
+    admin = accounts.create_user(username="admin", email="admin@example.test",
+                                 display_name="Administrator", password=PASSWORD)
+    accounts.assign_role(admin.id, RoleName.ADMINISTRATOR, reason="Synthetic test")
+    with TestClient(create_incident_app(engine, auth_origin=ORIGIN), base_url=ORIGIN) as client:
+        body = {"title": "Synthetic incident", "log": "Routine event",
+                "occurredAt": "2026-10-31T12:00:00Z"}
+        assert client.post("/api/v1/incidents", json=body).status_code == 401
+        def sign_in(username):
+            response = _login(client, username)
+            assert response.status_code == 200
+            return {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf_token"]}
+        headers = sign_in("contributor")
+        assert client.post("/api/v1/incidents", json=body).status_code == 403
+        created = client.post("/api/v1/incidents", json=body, headers=headers)
+        assert created.status_code == 201, created.text
+        path = "/api/v1/incidents/" + created.json()["id"]
+        assert client.get(path).status_code == 200
+        assert client.post(path + "/assessment", headers=headers).status_code == 403
+        headers = sign_in("reviewer")
+        assert client.post(path + "/assessment", headers=headers).status_code == 200
+        response = client.post(path + "/review", headers=headers,
+                               json={"decision": "MATERIAL", "reviewer": "spoofed"})
+        assert response.status_code == 200, response.text
+        assert response.json()["review"]["reviewer"] == "reviewer"
+        with Session(engine) as session:
+            row = session.scalar(select(ReviewRow).where(ReviewRow.incident_id == created.json()["id"]))
+            assert row.reviewer_user_id == reviewer.id
+        assert client.post("/api/v1/test/reset", headers=headers).status_code == 403
+        headers = sign_in("admin")
+        assert client.post("/api/v1/test/reset", headers=headers).status_code == 204

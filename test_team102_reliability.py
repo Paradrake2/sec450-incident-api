@@ -8,7 +8,7 @@ import sys
 from threading import Barrier
 
 import pytest
-from fastapi.testclient import TestClient
+from legacy_test_client import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session

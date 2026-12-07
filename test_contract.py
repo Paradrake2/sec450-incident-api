@@ -3,7 +3,7 @@
 Tests use the disposable SQLite or PostgreSQL store configured by conftest.py.
 Never point this test module at the shared Render deployment: it invokes reset.
 """
-from fastapi.testclient import TestClient
+from legacy_test_client import TestClient
 import pytest
 
 from test_api import app, new_incident
