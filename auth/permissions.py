@@ -1,5 +1,6 @@
 """Authorization for incident routes, separate from isolated course stores."""
 from fastapi import HTTPException, Request
+from sqlalchemy.engine import Engine
 from auth.models import RoleName
 from auth.web import require_authenticated_user, require_csrf
 
@@ -13,7 +14,10 @@ def require_roles(roles, *, write=False):
     def authorize(request: Request):
         # Only a server-installed course context may bypass product auth.
         # Never infer isolation from a header or a URL supplied by a client.
-        if getattr(request.state, "system_test_engine", None) is not None:
+        if hasattr(request.state, "system_test_engine"):
+            if not isinstance(request.state.system_test_engine, Engine):
+                raise HTTPException(500, {"error": "TEST_CONTEXT_ERROR",
+                                          "message": "Invalid isolated request context"})
             return None
         if not hasattr(request.app.state, "auth_sessions"):
             raise HTTPException(401, {"error": "AUTHENTICATION_REQUIRED",
