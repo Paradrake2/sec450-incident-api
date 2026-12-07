@@ -418,6 +418,8 @@ def review(actor=Depends(review_access), prepared=Depends(prepare_review), sessi
         error("INVALID_STATE", "Review is not permitted in current state", 409)
     review_id = str(uuid4())
     evidence_revision = current_revision(session, row.id)
+    if data.evidenceRevision is not None and data.evidenceRevision != evidence_revision:
+        error("STALE_EVIDENCE", "Evidence changed since you opened this incident. Refresh and review again.", 409)
     session.add(ReviewRow(id=review_id, incident_id=row.id, decision=data.decision,
                           reviewer=reviewer, reviewer_user_id=actor.id if actor is not None else None,
                           rationale=data.rationale, reviewed_at=reviewed_at))
@@ -532,6 +534,11 @@ def add_incident_evidence(actor=Depends(submit_access), prepared=Depends(prepare
         error("EVIDENCE_SUPERSEDED", "Evidence was already corrected; correct the latest version", 409)
     actor = actor.username if actor is not None else None
     try:
+        # Serialize evidence appends against the review state transition.
+        session.execute(update(IncidentRow).where(IncidentRow.id == row.id).values(title=IncidentRow.title))
+        session.refresh(row)
+        if row.state == "CLOSED":
+            error("INVALID_STATE", "Closed incidents cannot be modified", 409)
         evidence = add_evidence(session, row.id, data.content, supersedes=target,
                                 reason=data.reason, actor=actor)
         record_event(session, "evidence.corrected" if target else "evidence.added", row.id,
