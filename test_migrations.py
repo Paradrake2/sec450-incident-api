@@ -18,7 +18,7 @@ from testing_database import disposable_engine
 IDENTITY_INDEX = "uq_incidents_team102_source"
 IDENTITY_PREDICATE = "substr(source, 1, 15) = 'team102:report:' OR substr(source, 1, 23) = 'team102-fixture:report:'"
 IDENTITY_REVISION = "0003_team102_identity"
-HEAD_REVISION = "0004_account_foundation"
+HEAD_REVISION = "0005_merge_accounts_evidence"
 
 
 def _legacy_metadata(*, identity_index=False):
@@ -121,7 +121,7 @@ def test_fresh_upgrade_uses_only_the_supplied_engine(database_engine, monkeypatc
     inspector = sa.inspect(database_engine)
     assert set(inspector.get_table_names()) == (
         migration_tools.LEGACY_TABLES | migration_tools.REPORT_IMPORT_TABLES
-        | migration_tools.AUTH_TABLES | {"alembic_version"}
+        | migration_tools.AUTH_TABLES | {"incident_evidence", "audit_events", "alembic_version"}
     )
     with database_engine.connect() as connection:
         assert compare_metadata(
