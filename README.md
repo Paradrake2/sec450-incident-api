@@ -323,3 +323,7 @@ README.md                     This documentation
 ```
 
 **Scope:** Educational prototype for incident management, evidence handling, and SEC disclosure support.
+
+### Dashboard follow-up (low priority)
+
+After feature completion and cross-branch integration, revisit dashboard layout, navigation, spacing, and account/review form organization. This is optional usability polish, not a deployment blocker.
