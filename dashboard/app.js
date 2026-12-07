@@ -14,7 +14,7 @@ function signedOut() {
     $("queue").replaceChildren(); $("detail").replaceChildren(); $("count").textContent = "";
     $("search").value = ""; $("state").value = "";
     $("identity").textContent = ""; $("workspace").hidden = true;
-    $("logout").hidden = true; $("login").hidden = false;
+    $("tools").hidden = true; $("stats").textContent = ""; $("logout").hidden = true; $("login").hidden = false;
 }
 async function api(path, method = "GET", body) {
     const headers = {};
@@ -23,7 +23,7 @@ async function api(path, method = "GET", body) {
     const response = await fetch(path, {method, headers, credentials:"same-origin", cache:"no-store",
         redirect:"error", body:body === undefined ? undefined : JSON.stringify(body)});
     if (response.status === 401) { signedOut(); throw Error("Sign in again to continue."); }
-    if (!response.ok) throw Error("Request failed (" + response.status + "). Check permissions or refresh the incident.");
+    if (!response.ok) { const error = await response.json().catch(()=>({})); throw Error(typeof error.message === "string" ? error.message : typeof error.detail === "string" ? error.detail : "Request failed (" + response.status + "). Check permissions or refresh the incident."); }
     return response.status === 204 ? null : response.json();
 }
 async function run(fn) {
@@ -46,7 +46,7 @@ async function refresh() {
     const epoch = generation;
     const rows = await api(base);
     if (!user || epoch !== generation) return;
-    incidents = rows; renderQueue();
+    incidents = rows; renderQueue(); $("stats").textContent = "Total: " + rows.length + " | " + Object.entries(rows.reduce((a,i)=>(a[i.state]=(a[i.state]||0)+1,a),{})).map(([k,v])=>k+": "+v).join(" | ");
 }
 function section(parent, title, value) {
     const el = node("section", undefined, parent);
@@ -72,6 +72,7 @@ async function show(id) {
     const action = (label, suffix, body) => {
         const b = node("button", label, actions);
         b.addEventListener("click", () => run(async () => {
+            if (suffix === "/review" && !confirm("Submit this materiality decision?")) return;
             b.disabled = true;
             try { await api(path+suffix,"POST",body ? body() : undefined); await refresh(); await show(id); notice("Saved."); }
             finally { b.disabled = false; }
@@ -92,7 +93,7 @@ async function show(id) {
 async function enter(account) {
     user = account; generation++;
     $("identity").textContent = account.display_name + " · " + account.roles.join(", ");
-    $("login").hidden = true; $("workspace").hidden = false; $("logout").hidden = false;
+    $("tools").hidden = false; $("accounts").hidden = !account.roles.includes("ADMINISTRATOR"); $("login").hidden = true; $("workspace").hidden = false; $("logout").hidden = false;
     await refresh();
 }
 $("login-form").addEventListener("submit", event => {
@@ -107,3 +108,52 @@ $("refresh").addEventListener("click",()=>run(async()=>{await refresh(); if(sele
 $("search").addEventListener("input",renderQueue);
 $("state").addEventListener("change",renderQueue);
 run(async()=>{try { await enter(await api("/auth/me")); } catch(error) { if(user) throw error; notice(""); }});
+
+function field(parent, label, type="text") {
+    const l = node("label",label,parent);
+    const input = node(type==="textarea"?"textarea":"input",undefined,l);
+    if(type!=="textarea") input.type=type;
+    return input;
+}
+function panel(title) {
+    selected=null; const d=$("detail"); d.replaceChildren(); node("h2",title,d); return d;
+}
+$("new-incident").addEventListener("click",()=>run(async()=>{
+    const d=panel("Submit incident"), f=node("form",undefined,d);
+    const title=field(f,"Title"), source=field(f,"Source (optional)"), time=field(f,"Occurrence time (local)","datetime-local"), log=field(f,"Evidence","textarea");
+    title.required=time.required=log.required=true; title.maxLength=200; source.maxLength=100;
+    node("button","Submit",f);
+    f.addEventListener("submit",e=>{e.preventDefault();run(async()=>{
+        const body={title:title.value,log:log.value,occurredAt:new Date(time.value).toISOString()};
+        if(source.value) body.source=source.value;
+        const i=await api(base,"POST",body); await refresh(); await show(i.id); notice("Incident submitted.");
+    });});
+}));
+async function accountsPanel(){
+    const rows=await api("/accounts"), d=panel("Manage accounts");
+    const f=node("form",undefined,d);
+    const username=field(f,"Username"), email=field(f,"Email","email"), name=field(f,"Display name"), password=field(f,"Initial password","password");
+    username.required=email.required=name.required=password.required=true;
+    node("button","Create account",f);
+    f.addEventListener("submit",e=>{e.preventDefault();run(async()=>{
+        const body={username:username.value,email:email.value,display_name:name.value,password:password.value}; password.value="";
+        await api("/accounts","POST",body); await accountsPanel(); notice("Account created. Assign a role below.");
+    });});
+    for(const u of rows){
+        const p=node("section",undefined,d); node("h3",u.username+" — "+u.display_name,p);
+        node("p",(u.active?"Active":"Disabled")+" | "+u.roles.join(", "),p);
+        const role=node("select",undefined,node("label","Role",p));
+        for(const r of ["CONTRIBUTOR","REVIEWER","ADMINISTRATOR"]) node("option",r,role);
+        const reason=field(p,"Reason"), pw=field(p,"New password","password");
+        const act=(label,suffix,body)=>{const b=node("button",label,p); b.addEventListener("click",()=>run(async()=>{
+            if(!confirm(label+" for "+u.username+"?")) return;
+            await api("/accounts/"+encodeURIComponent(u.id)+"/"+suffix,"POST",body?body():undefined);
+            await accountsPanel(); notice("Account updated.");
+        }));};
+        act("Grant role","grant",()=>({role:role.value,reason:reason.value}));
+        act("Revoke role","revoke",()=>({role:role.value,reason:reason.value}));
+        act(u.active?"Disable":"Enable",u.active?"disable":"enable");
+        act("Reset password","password",()=>{const value=pw.value;pw.value="";return {password:value};});
+    }
+}
+$("accounts").addEventListener("click",()=>run(accountsPanel));
