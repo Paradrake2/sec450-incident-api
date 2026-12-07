@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from auth.models import Role, RoleName, User, UserRole, UserSession, utc_now
-from auth.passwords import hash_password
+from auth.passwords import hash_password, verify_password
 
 
 class AccountError(ValueError):
@@ -273,6 +273,16 @@ class AccountService:
             user.updated_at = now
             _revoke_sessions(session, user.id, now)
         return user
+
+    def change_password(self, user_id, current_password, new_password):
+        with self._write() as session:
+            user = self._require_user(session, user_id)
+            if not user.is_active or not verify_password(current_password, user.password_hash):
+                raise AccountError("Current password is incorrect")
+            user.password_hash = hash_password(new_password)
+            user.must_change_password = False
+            user.updated_at = utc_now()
+            _revoke_sessions(session, user.id, user.updated_at)
 
     def revoke_all_sessions(self, user_id):
         with self._write() as session:
