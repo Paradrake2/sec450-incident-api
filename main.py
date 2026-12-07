@@ -18,6 +18,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from auth.web import mount_auth
+from review_dashboard import mount_dashboard
 from auth.permissions import read_access, submit_access, review_access, admin_access
 from triage import assess_log
 from disclosure_templates import build_draft
@@ -503,4 +504,5 @@ def create_incident_app(database_engine=None, *, auth_origin=None):
     application.openapi = lambda: contract_openapi(application)
     if auth_origin is not None:
         mount_auth(application, application.state.database_engine, auth_origin)
+        mount_dashboard(application)
     return application
