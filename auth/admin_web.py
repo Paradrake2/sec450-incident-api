@@ -21,7 +21,7 @@ class NewAccount(BaseModel):
 
 class RoleChange(BaseModel):
     role: RoleName
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(default="", max_length=2000)
 
 
 class PasswordChange(BaseModel):
@@ -70,12 +70,12 @@ def mount_admin(app, engine):
 
     @app.post("/accounts/{uid}/grant", include_in_schema=False)
     def grant(uid: UUID, data: RoleChange, actor=Depends(admin_access)):
-        perform(lambda: service.assign_role(uid, data.role, reason=data.reason, granted_by=actor.id))
+        perform(lambda: service.assign_role(uid, data.role, reason=data.reason.strip() or "No reason supplied", granted_by=actor.id))
         return {"ok": True}
 
     @app.post("/accounts/{uid}/revoke", include_in_schema=False)
     def revoke(uid: UUID, data: RoleChange, actor=Depends(admin_access)):
-        perform(lambda: service.revoke_role(uid, data.role, reason=data.reason, revoked_by=actor.id))
+        perform(lambda: service.revoke_role(uid, data.role, reason=data.reason.strip() or "No reason supplied", revoked_by=actor.id))
         return {"ok": True}
 
     @app.post("/accounts/{uid}/disable", dependencies=[Depends(admin_access)], include_in_schema=False)
