@@ -12,12 +12,12 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from dotenv import dotenv_values
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from evidence_store import IMPORTER_ACTOR, EvidenceRow, add_evidence, record_event
-from incident_store import InvalidIncidentError, save_incident
+from incident_store import IncidentRow, InvalidIncidentError, save_incident
 from migration_tools import migration_config
 from report_import_store import ImportReceipt, import_report, stage_report
 from request_models import CreateIncident
@@ -109,6 +109,11 @@ def import_incident(engine, report_id: int, *, client=None, fixture: Path | None
             raise SourceApiError(
                 "invalid_report", "Team 102 report cannot be converted to an incident"
             ) from None
+        # Use the same incident write lock as evidence append and review.
+        # This prevents a changed upstream snapshot racing a reviewed revision.
+        if not created:
+            session.execute(update(IncidentRow).where(IncidentRow.id == row.id).values(title=IncidentRow.title))
+            session.refresh(row)
         evidence = None
         if created:
             evidence = add_evidence(
