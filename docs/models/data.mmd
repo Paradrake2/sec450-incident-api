@@ -4,6 +4,10 @@ erDiagram
     INCIDENTS ||--o{ INCIDENT_RELATIONS : incident_a
     INCIDENTS ||--o{ INCIDENT_RELATIONS : incident_b
     SOURCE_REPORT_SNAPSHOTS ||--o{ SOURCE_REPORT_OBSERVATIONS : observed_as
+    INCIDENTS ||--o{ INCIDENT_EVIDENCE : "evidence revisions"
+    INCIDENT_EVIDENCE |o--o| INCIDENT_EVIDENCE : supersedes
+    SOURCE_REPORT_SNAPSHOTS |o..o{ INCIDENT_EVIDENCE : "source_snapshot_id (logical, no FK)"
+    INCIDENTS |o..o{ AUDIT_EVENTS : "incident_id (logical, no FK)"
     INCIDENTS {
         string id PK
         string title
@@ -52,4 +56,26 @@ erDiagram
         text request_id "nullable"
         string retrieval_method
         string raw_sha256
+    }
+    INCIDENT_EVIDENCE {
+        string id PK
+        string incident_id FK "UNIQUE with revision"
+        int revision "per-incident, starts at 1"
+        string kind "submitted_log | source_report | note"
+        text content
+        string content_sha256
+        string source_snapshot_id "nullable"
+        string supersedes_id FK "nullable; UNIQUE"
+        text reason "nullable; set on corrections"
+        text submitted_by "nullable actor"
+        datetime submitted_at
+    }
+    AUDIT_EVENTS {
+        string id PK
+        datetime recorded_at
+        string action
+        string incident_id "nullable, indexed"
+        string entity_id "nullable"
+        text actor "nullable"
+        text detail "JSON; no raw evidence"
     }
