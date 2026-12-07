@@ -234,20 +234,54 @@ def test_every_accepted_write_is_audited_with_state_changes():
         assert actions(client, a) == before
 
 
-def test_actor_comes_from_request_state_when_auth_sets_it():
-    facade = main.create_incident_app(main.engine)
+def test_actor_comes_from_authenticated_account(tmp_path):
+    from fastapi.testclient import TestClient as ProductClient
+    from auth.service import AccountService
+    from auth.models import RoleName
+    from test_session_auth import ORIGIN, PASSWORD, _login
 
-    @facade.middleware("http")
-    async def synthetic_auth(request, call_next):
-        request.state.actor = "account-123"
-        return await call_next(request)
+    with disposable_engine(tmp_path) as store:
+        main.initialize_database(store)
+        accounts = AccountService(store)
+        account = accounts.create_user(username="reviewer", email="reviewer@example.test",
+                                       display_name="Reviewer", password=PASSWORD)
+        accounts.assign_role(account.id, RoleName.REVIEWER, reason="Synthetic test")
+        facade = main.create_incident_app(store, auth_origin=ORIGIN)
 
-    with TestClient(facade) as client:
-        client.post("/api/v1/test/reset")
-        ident = create(client)
-        add(client, ident, content="note")
-        assert {e["actor"] for e in client.get(f"/api/v1/incidents/{ident}/audit").json()} == {"account-123"}
-        assert {row["submittedBy"] for row in evidence(client, ident)} == {"account-123"}
+        @facade.middleware("http")
+        async def misleading_state(request, call_next):
+            request.state.actor = "unverified-actor"
+            return await call_next(request)
+
+        with ProductClient(facade, base_url=ORIGIN) as client:
+            body = {"title": "Synthetic", "log": "Synthetic first log",
+                    "occurredAt": "2026-10-31T12:00:00Z"}
+            assert client.post("/api/v1/incidents", json=body).status_code == 401
+            login = _login(client)
+            assert login.status_code == 200
+            headers = {"Origin": ORIGIN, "X-CSRF-Token": login.json()["csrf_token"]}
+            created = client.post("/api/v1/incidents", json=body, headers=headers)
+            assert created.status_code == 201, created.text
+            ident = created.json()["id"]
+            path = f"/api/v1/incidents/{ident}"
+            assert client.post(path + "/evidence", json={"content":"note"}).status_code == 403
+            assert client.post(path + "/evidence", json={"content":"note"}, headers=headers).status_code == 201
+            assert {e["actor"] for e in client.get(path + "/audit").json()} == {"reviewer"}
+            assert {row["submittedBy"] for row in evidence(client, ident)} == {"reviewer"}
+            assert client.post(path + "/assessment", headers=headers).status_code == 200
+            review = {"decision":"MATERIAL", "reviewer":"spoofed", "evidenceRevision":1}
+            stale = client.post(path + "/review", json=review, headers=headers)
+            assert stale.status_code == 409
+            assert stale.json()["error"] == "STALE_EVIDENCE"
+            assert client.get(path + "/reviews").json() == []
+            review["evidenceRevision"] = 2
+            accepted = client.post(path + "/review", json=review, headers=headers)
+            assert accepted.status_code == 200, accepted.text
+            assert accepted.json()["review"]["reviewer"] == "reviewer"
+            events = client.get(path + "/audit").json()
+            assert {e["actor"] for e in events} == {"reviewer"}
+            decisions = [e for e in events if e["action"] == "review.recorded"]
+            assert len(decisions) == 1 and decisions[0]["detail"]["evidenceRevision"] == 2
 
 
 def test_reset_clears_evidence_and_audit():
