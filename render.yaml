@@ -20,6 +20,9 @@ services:
       # Separate generated schemas; never reset the product's public schema.
       - key: COURSE_TEST_ALLOW_SHARED_DATABASE
         value: "1"
+      # Team 102 issued read-only key; set its value in Render, never Git.
+      - key: SEC450_KEY
+        sync: false
       - key: PUBLIC_BASE_URL
         value: https://sec450-incident-api.onrender.com
 databases:
