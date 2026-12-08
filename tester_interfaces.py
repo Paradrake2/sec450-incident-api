@@ -48,3 +48,4 @@ class TestContext:
 class SuiteCase:
     test_id: str
     run: Callable[[TestContext], Awaitable[TestResult]]
+    operation: tuple[str, str, int] | None = None
