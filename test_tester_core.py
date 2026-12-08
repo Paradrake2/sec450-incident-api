@@ -373,7 +373,7 @@ def test_cancellation_before_first_case_invocation_marks_all_cases_skipped(monke
 
         monkeypatch.setattr(coordinator, "_execute", gated_execute)
         running = asyncio.create_task(coordinator.run(session_id))
-        await execution_scheduled.wait()
+        await asyncio.wait_for(execution_scheduled.wait(), timeout=2)
         running.cancel()
         with pytest.raises(asyncio.CancelledError):
             await running
