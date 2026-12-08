@@ -123,12 +123,11 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 row.test_id for row in report.results if row.outcome == "skip"
             } == GAPS
             assert report.session_id == ident and report.target_url == TARGET
-            for measure in (
-                report.coverage.code,
-                report.coverage.component,
-                report.coverage.system,
-            ):
-                assert measure.covered is measure.total is None
+            assert 0 < report.coverage.code.covered <= report.coverage.code.total
+            assert report.coverage.component.covered == report.coverage.component.total == 7
+            assert 0 < report.coverage.system.covered < report.coverage.system.total
+            assert report.coverage.model.covered == 7
+            assert report.coverage.model.total == 9
             saved = await client.get(
                 "/tester/test/report", params={"session_id": ident}
             )
@@ -158,6 +157,15 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 assert session.scalars(select(main.ReviewRow)).all() == []
                 assert session.scalars(select(main.DisclosureRow)).all() == []
             assert registry.report(ident).session_id == ident
+            assert registry.report(ident).coverage.code == report.coverage.code
+            # A newly prepared session must not inherit either the first
+            # session's hits or the authenticated product sentinel's hits.
+            second = await client.post("/system/test/setup", json={"session_id": "coverage-second", "setup": {}})
+            assert second.status_code == 201
+            assert registry.report("coverage-second").coverage.code.covered == 0
+            assert (await client.get("/system/api/v1/health", headers={"X-Test-Session-Id": "coverage-second"})).status_code == 200
+            assert 0 < registry.report("coverage-second").coverage.code.covered < report.coverage.code.covered
+            assert registry.report(ident).coverage.code == report.coverage.code
 
     asyncio.run(scenario())
 
