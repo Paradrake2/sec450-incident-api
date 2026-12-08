@@ -56,6 +56,7 @@ class TesterCoordinator:
         setup_timeout: float = 10,
         run_timeout: float = 30,
         max_sessions: int = 128,
+        coverage_target: str | None = None,
     ):
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be a positive integer")
@@ -86,6 +87,7 @@ class TesterCoordinator:
                 ids.append(case.test_id)
             if len(ids) != len(set(ids)):
                 raise ValueError("Suite case IDs must be unique")
+        self._coverage_target = coverage_target
         self._gateway = gateway
         self._cases = cases
         self._setup_timeout = setup_timeout
@@ -241,17 +243,25 @@ class TesterCoordinator:
         *,
         phase: str,
     ) -> None:
+        measures = {}
+        if self._coverage_target is not None:
+            if session.context.target_url == self._coverage_target:
+                from course_coverage_plan import measure_plan
+                measures = measure_plan(self._cases, results)
+            else:
+                measures["model"] = _unknown_coverage("Peer model inventory is not agreed")
         report = SuiteReport(
             session_id=session.context.session_id,
             target_url=session.context.target_url,
             results=results,
             coverage=SuiteCoverage(
                 code=code,
-                component=_unknown_coverage(
+                component=measures.get("component") or _unknown_coverage(
                     "Component coverage is unknown: the approved pod component "
                     "inventory and case mapping are pending."
                 ),
-                system=_unknown_coverage(
+                model=measures.get("model"),
+                system=measures.get("system") or _unknown_coverage(
                     "System coverage is unknown: the approved pod system "
                     "inventory and case mapping are pending."
                 ),
