@@ -318,21 +318,3 @@ README.md                     This documentation
 ```
 
 **Scope:** Educational prototype for incident management, evidence handling, and SEC disclosure support.
-
-## Team 102 official cross-team tester
-
-The composed tester selects the ten read-only Team 102 Query API checks for
-exactly https://seclog.redinbo.win/system. Other approved targets retain the
-incident suite. The peer suite never calls incident writes or reset. Course
-setup/report still use the standard protocol. Set the Team 102-issued read-only
-`SEC450_KEY` as a secret environment variable in Render and redeploy. The key
-is only sent to fixed HTTPS peer read endpoints through the bounded gateway;
-no client-supplied credential is accepted. Without the key, the three public
-and negative-auth checks run and seven authenticated checks skip explicitly.
-A missing report sample also skips the detail check. No outcome is fabricated.
-
-Run the usual deployed cross-team acceptance command with the registered peer
-system base. Inspect the report for the ten IDs listed in team102_acceptance.py.
-The expected 10/10 on offline fixtures is not a claim of a live pass. Peer
-coverage remains unknown where not measured or agreed. This is a target-specific
-compatibility suite, not a substitute for agreement on the pod specification.
