@@ -202,7 +202,7 @@ def build_incident_cases(
                 # enter the report even if an injected adapter misbehaves.
                 return result("error", "The case could not complete safely.", "tester")
 
-        cases.append(SuiteCase(spec.test_id, run))
+        cases.append(SuiteCase(spec.test_id, run, (spec.method, spec.template, spec.status)))
 
     def gap(test_id, message):
         async def run(context):
