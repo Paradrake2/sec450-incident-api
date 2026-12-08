@@ -49,7 +49,7 @@ def create_tester_app(
         version="0.1.0",
         description=(
             "Setup, one-run execution, and immutable report retrieval. The "
-            "delivery entry point configures an HTTP adapter and incident "
+            "delivery entry point configures an HTTP adapter and target-specific "
             "checks; a standalone default instance fails closed. Synthetic "
             "fixtures are a Team 105 candidate. Pod scope/labels and actual "
             "bidirectional reports are required for cross-team conformance."
