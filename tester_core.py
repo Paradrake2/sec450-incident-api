@@ -23,6 +23,7 @@ from testing_protocol import (
 @dataclass
 class _Session:
     context: TestContext
+    cases: tuple[SuiteCase, ...]
     phase: str = "ready"
     report_json: str | None = None
 
@@ -56,6 +57,7 @@ class TesterCoordinator:
         setup_timeout: float = 10,
         run_timeout: float = 30,
         max_sessions: int = 128,
+        target_cases: dict[str, tuple[SuiteCase, ...]] | None = None,
     ):
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be a positive integer")
@@ -86,6 +88,10 @@ class TesterCoordinator:
                 ids.append(case.test_id)
             if len(ids) != len(set(ids)):
                 raise ValueError("Suite case IDs must be unique")
+        self._target_cases = {target: tuple(suite) for target, suite in (target_cases or {}).items()}
+        for suite in self._target_cases.values():
+            if not suite or any(not isinstance(case, SuiteCase) or not isinstance(case.test_id, str) or not case.test_id.strip() or not callable(case.run) for case in suite) or len({case.test_id for case in suite}) != len(suite):
+                raise ValueError("Target suite must contain unique valid cases")
         self._gateway = gateway
         self._cases = cases
         self._setup_timeout = setup_timeout
@@ -132,7 +138,7 @@ class TesterCoordinator:
                 raise ProtocolFailure(
                     500, "The target did not echo the requested session ID.", "system"
                 )
-            session = _Session(TestContext(target_url, session_id))
+            session = _Session(TestContext(target_url, session_id), self._target_cases.get(target_url, self._cases))
             with self._lock:
                 self._sessions[session_id] = session
             return SessionResponse(session_id=session_id)
@@ -174,7 +180,7 @@ class TesterCoordinator:
     async def _execute(
         self, context: TestContext, progress: _Progress
     ) -> CoverageMeasure:
-        for index, case in enumerate(self._cases):
+        for index, case in enumerate(self._target_cases.get(context.target_url, self._cases)):
             progress.active_index = index
             try:
                 result = await case.run(context)
@@ -209,11 +215,11 @@ class TesterCoordinator:
 
     def _abort(self, session: _Session, progress: _Progress, message: str) -> None:
         results = list(progress.results)
-        for index in range(len(results), len(self._cases)):
+        for index in range(len(results), len(session.cases)):
             current = index == progress.active_index
             results.append(
                 TestResult(
-                    test_id=self._cases[index].test_id,
+                    test_id=session.cases[index].test_id,
                     outcome="error" if current else "skip",
                     message=(
                         message
