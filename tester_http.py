@@ -27,7 +27,6 @@ from tester_targets import ApprovedTargets
 from testing_protocol import ProtocolErrorBody, SessionResponse, SystemReport
 
 
-TEAM102_BASE = "https://seclog.redinbo.win/system"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _CREDENTIAL_TEXT = re.compile(
@@ -348,7 +347,7 @@ class HttpTargetGateway:
     A fresh live transport per request avoids retained sockets and cross-loop
     pools. Production permits only explicitly approved HTTPS bases. A trusted
     local factory may enable exact loopback literals/HTTP; request bodies cannot
-    enable that mode. Only trusted peer-suite code may supply a bearer token for fixed Team 102 read paths; caller Authorization is never forwarded.
+    enable that mode. No API-key or caller Authorization forwarding is provided.
     """
 
     def __init__(
@@ -408,7 +407,6 @@ class HttpTargetGateway:
         params=None,
         content=None,
         headers=None,
-        peer_bearer=None,
     ):
         target = self._targets.normalize_and_require(target_url)
         path = _relative_path(relative_path)
@@ -439,11 +437,6 @@ class HttpTargetGateway:
                         400, "Unsupported request Content-Type override", "tester"
                     )
                 outgoing["Content-Type"] = value
-        if peer_bearer is not None:
-            if (target != TEAM102_BASE or method != "GET" or not re.fullmatch(r"/v1/(?:events|logs|reports|integrity|clusters|reports/[A-Za-z0-9]+)", path)
-                    or not isinstance(peer_bearer, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{1,512}", peer_bearer)):
-                raise ProtocolFailure(400, "Invalid peer credential request", "tester")
-            outgoing["Authorization"] = "Bearer " + peer_bearer
         if content is not None and json is not _UNSET:
             raise ProtocolFailure(400, "Supply JSON or raw content, not both", "tester")
         arguments = {"params": params, "content": content}

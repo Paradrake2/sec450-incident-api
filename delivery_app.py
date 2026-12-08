@@ -23,13 +23,12 @@ from incident_suite import build_incident_cases
 from system_sessions import SystemSessionRegistry, course_store_factory
 from tester_app import create_tester_app
 from tester_core import TesterCoordinator
-from tester_http import HttpTargetGateway, TEAM102_BASE
-from team102_course_suite import build_team102_cases
+from tester_http import HttpTargetGateway
 from tester_targets import ApprovedTargets
 
 
 DEFAULT_ORIGIN = "https://sec450-incident-api.onrender.com"
-PEER_BASE = TEAM102_BASE
+PEER_BASE = "https://seclog.redinbo.win/system"
 MAX_SESSIONS = 256
 SETUP_SECONDS = 30
 RUN_SECONDS = 90
@@ -101,8 +100,6 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
     coordinator = TesterCoordinator(
         gateway=gateway, cases=cases, setup_timeout=SETUP_SECONDS,
         run_timeout=RUN_SECONDS, max_sessions=MAX_SESSIONS,
-        target_cases={PEER_BASE: build_team102_cases(gateway, os.environ.get("SEC450_KEY"))}
-        if PEER_BASE in approved_targets else {},
     )
     tester = create_tester_app(coordinator, approved_targets, allow_loopback=local)
 
