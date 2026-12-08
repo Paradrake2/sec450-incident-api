@@ -101,7 +101,7 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
     cases = build_incident_cases(gateway, isolated_reset_targets=(system_base,), allow_loopback=local)
     coordinator = TesterCoordinator(
         gateway=gateway, cases=cases, setup_timeout=SETUP_SECONDS,
-        run_timeout=RUN_SECONDS, max_sessions=MAX_SESSIONS,
+        run_timeout=RUN_SECONDS, max_sessions=MAX_SESSIONS, coverage_target=system_base,
     )
     tester = create_tester_app(coordinator, approved_targets, allow_loopback=local)
 
