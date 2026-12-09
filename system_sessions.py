@@ -6,7 +6,7 @@ normal store. Stores live until graceful shutdown; capacity rejects new setup.
 """
 
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import ipaddress
 from pathlib import Path
 import re
@@ -208,6 +208,7 @@ class _SystemSession:
     engine: object
     resources: ExitStack
     busy: bool = False
+    line_hits: set = field(default_factory=set)
 
 
 class SystemSessionRegistry:
@@ -227,6 +228,7 @@ class SystemSessionRegistry:
         self._active = None
         self._closed = False
         self._lock = Lock()
+        self.line_coverage = None
 
     @staticmethod
     def _validate_id(session_id):
@@ -322,7 +324,11 @@ class SystemSessionRegistry:
                 )
             selected.busy = True
         try:
-            yield selected.engine
+            if self.line_coverage is None:
+                yield selected.engine
+            else:
+                with self.line_coverage.request(selected.line_hits):
+                    yield selected.engine
         finally:
             with self._lock:
                 selected.busy = False
@@ -336,16 +342,15 @@ class SystemSessionRegistry:
                 )
             if session_id not in self._sessions:
                 raise ProtocolFailure(404, "The course session was not found", "system")
-        return SystemReport(
-            session_id=session_id,
-            coverage=SystemCoverage(
-                code=CoverageMeasure(
+            selected = self._sessions[session_id]
+            if selected.busy:
+                raise ProtocolFailure(409, "Coverage report requires an idle session", "system")
+            measure = self.line_coverage.measure(selected.line_hits) if self.line_coverage else CoverageMeasure(
                     covered=None,
                     total=None,
                     basis="No line-coverage instrumentation is configured for this isolated course session",
-                )
-            ),
-        )
+            )
+        return SystemReport(session_id=session_id, coverage=SystemCoverage(code=measure))
 
     def close(self):
         with self._lock:
