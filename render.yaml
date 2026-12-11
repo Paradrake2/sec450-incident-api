@@ -22,6 +22,24 @@ services:
         value: "1"
       - key: PUBLIC_BASE_URL
         value: https://sec450-incident-api.onrender.com
+  # pulls new Team 102 reports every 30 min (cron is UTC)
+  - type: cron
+    name: sec450-team102-sync
+    runtime: python
+    plan: starter
+    schedule: "*/30 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m team102_sync
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sec450-db
+          property: connectionString
+      # Team 102 API key, set in the Render dashboard (not committed)
+      - key: SEC450_KEY
+        sync: false
 databases:
   - name: sec450-db
     plan: free
