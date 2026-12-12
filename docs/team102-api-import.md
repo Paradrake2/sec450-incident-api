@@ -146,25 +146,22 @@ baseline. Partial/drifted schemas or report tables without migration history
 are refused before stamping. No incident rows are overwritten by adoption.
 
 Revision `0002_report_imports` adds private source snapshots and observations.
-These models have separate metadata, so legacy application startup cannot
-silently create them. Import checks the current migration revision before
-contacting the source. Normal application startup still uses its existing
-schema creation/backfill behavior for the four legacy tables; moving that
-entire lifecycle to migrations remains separate work.
+These models have separate metadata and Alembic owns their schema. Import
+checks the current migration revision before contacting the source. Product
+startup upgrades the schema through Alembic before backfilling incident history.
 
 Revision `0003_team102_identity` adds a partial unique index for the reserved
 `team102:report:` and `team102-fixture:report:` source namespaces. Existing
 duplicates cause upgrade to stop without deleting any incident or history;
-reconcile those records explicitly before retrying. Application startup also
-adds this index to preexisting incident tables. Other source labels remain
-reusable. Adoption recognizes only the exact additive identity index alongside
+reconcile those records explicitly before retrying. Other source labels
+remain reusable. Adoption recognizes only the exact additive identity index alongside
 the frozen baseline schema.
 
 Fresh upgrade, populated legacy adoption, repeated upgrade, schema-drift
 rejection, transactional rollback, and report-table downgrade are tested on
 disposable stores. A programmatic downgrade to `0001_baseline` drops imported
-report records and preserves legacy records. No downgrade CLI or automatic
-production migration is provided. Backups and deployment migration review
+report and account records and preserves legacy incident records. The CLI
+provides upgrade only. Backups and deployment migration review
 remain operator responsibilities for any shared/deployed database.
 
 ## Synthetic local demonstration

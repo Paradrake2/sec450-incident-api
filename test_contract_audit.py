@@ -4,7 +4,7 @@ from collections import Counter
 import json
 import os
 
-from fastapi.testclient import TestClient
+from legacy_test_client import TestClient
 import httpx
 import pytest
 

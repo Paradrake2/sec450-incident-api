@@ -1,5 +1,5 @@
 # conftest configures disposable storage before any application imports.
-from fastapi.testclient import TestClient
+from legacy_test_client import TestClient
 from main import app, Base, engine
 import pytest
 

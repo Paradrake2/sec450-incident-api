@@ -599,16 +599,15 @@ def main(argv=None):
 
             for logger in loggers:
                 logger.setLevel(logging.WARNING)
-            previous_engine = application.app.state.database_engine
-            application.app.state.database_engine = engine
-            try:
-                with TestClient(
-                    application.app, raise_server_exceptions=False
-                ) as client:
-                    report = run_audit(client)
-                report["databaseBackend"] = engine.dialect.name
-            finally:
-                application.app.state.database_engine = previous_engine
+            from auth.permissions import read_access, submit_access, review_access, admin_access
+            facade = application.create_incident_app(engine)
+            # This CLI owns a disposable store and never serves network traffic.
+            # Audit the legacy contract, not product authorization.
+            for dependency in (read_access, submit_access, review_access, admin_access):
+                facade.dependency_overrides[dependency] = lambda: None
+            with TestClient(facade, raise_server_exceptions=False) as client:
+                report = run_audit(client)
+            report["databaseBackend"] = engine.dialect.name
             print(
                 render_markdown(report)
                 if args.format == "markdown"

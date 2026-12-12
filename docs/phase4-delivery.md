@@ -166,8 +166,8 @@ It references the existing Render database for `DATABASE_URL` and explicit
 origin. The database role must be allowed to create/drop its own schemas. Remote
 course connections add `sslmode=require` if absent; use a verified certificate
 configuration when required by deployment policy. No credential value is in
-the YAML. The source-report importer remains operator-only and is not executed
-at startup; its migration/adoption procedure remains separate.
+the YAML. Product startup applies Alembic migrations. Operators still run the
+source-report importer explicitly.
 
 Before release, review the PR and green CI, verify the existing service's actual
 branch/start command/env settings and whether it is Blueprint-managed, then

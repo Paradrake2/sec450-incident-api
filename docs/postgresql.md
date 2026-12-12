@@ -106,11 +106,10 @@ actual test/CI outcomes separately from configuration checks.
 
 ## Operational limits
 
-Current startup still creates missing legacy tables and backfills legacy snapshots.
-The [manual API import](team102-api-import.md) adds explicit Alembic baseline
-adoption and migrations for its private source tables. Moving the entire legacy
-startup lifecycle to migrations, backups/recovery verification, protected product access,
-and the full source-data contract remain separate milestones. A database
+Product startup applies Alembic migrations and backfills legacy snapshots.
+The migrations cover [private source tables](team102-api-import.md) and the
+[account foundation](authentication.md). Backups and recovery verification,
+protected product access, and the full source-data contract remain separate milestones. A database
 switch does not authenticate a reviewer or turn advisory screening into a human
 materiality decision.
 
