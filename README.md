@@ -20,7 +20,12 @@ A REST API for receiving, storing, assessing, and reviewing cybersecurity incide
 
 ## Current implementation
 
-The backend supports incident submission, persistent storage, retrieval, state tracking, and deterministic assessment. Human reviews have append-only history, related-incident links are stored symmetrically, and each generated non-final disclosure draft is preserved. The configured `delivery_app` entry point adds isolated course-system sessions and a real HTTP incident suite. The standalone `main:app` still exposes an unconfigured tester foundation. Swagger provides interactive developer/tester pages; a product dashboard, reviewer UI, evidence revisions, authenticated reviewer access, and deadline tracking remain planned work. See the [local walkthrough](docs/local-walkthrough.md) and [implementation status and decisions](docs/implementation-status.md). Local verification is complete for the recorded checkpoint; deployed and cross-team completion remain separate.
+[Account authentication](docs/authentication.md) supports browser login, logout,
+and session lookup under `/auth`. Existing incident endpoints still accept
+unauthenticated requests. Operators can provision the first administrator with
+`python -m create_admin`.
+
+The authenticated product dashboard at `/dashboard` preserves the team's incident review interface. It brings together source evidence, per-evidence Gemini analysis, human materiality decisions, the Form 8-K deadline, and editable disclosure versions with PDF export. The existing Team 102 integration contributes incident records. The course system and tester use isolated stores. [Dashboard workflow and Gemini setup](docs/product-workflow.md) · [Course walkthrough](docs/local-walkthrough.md)
 
 The system supports organizational processes relevant to **Regulation S-K Item 106** (cybersecurity risk management and governance disclosures) and **Form 8-K Item 1.05** (material cybersecurity incident reporting). The company, through authorized personnel, retains responsibility for materiality decisions and any SEC filing.
 
@@ -161,7 +166,7 @@ docker compose up -d --wait postgres
 .\.venv\Scripts\python.exe -m uvicorn main:app --env-file .env --reload
 ```
 
-Then visit http://127.0.0.1:8000/docs. The development database binds to `127.0.0.1:55432`, with separate application and test databases. A native local PostgreSQL instance can use the same URL configuration; see [PostgreSQL setup and test isolation](docs/postgresql.md). Without `DATABASE_URL`, the application retains its SQLite fallback (`incidents.db`). Render already configures PostgreSQL through `DATABASE_URL`. Existing SQLite records are not migrated by this setup. Tables are created at service startup.
+Then visit http://127.0.0.1:8000/docs. The development database binds to `127.0.0.1:55432`, with separate application and test databases. A native local PostgreSQL instance can use the same URL configuration; see [PostgreSQL setup and test isolation](docs/postgresql.md). Without `DATABASE_URL`, the application retains its SQLite fallback (`incidents.db`). Render already configures PostgreSQL through `DATABASE_URL`. Existing SQLite records are not migrated by this setup. Product startup runs Alembic migrations and the existing data backfills.
 
 Database-backed routes share a request-scoped session dependency. Alternate local stores can be selected through `app.state.database_engine` before startup; request dependency overrides alone do not redirect startup/backfills. See [database access and validation notes](docs/implementation-status.md#database-access-seam).
 
@@ -289,10 +294,10 @@ functional check.
 ## Known limitations and security warnings
 
 - **Public destructive reset:** `POST /api/v1/test/reset` is unauthenticated and removes all incident records; never store real data here.
-- **No authentication or role authorization:** Anybody reaching the public demo API can read or submit test incidents and provide a reviewer identifier. This is not appropriate for production cybersecurity evidence.
+- **Product permissions:** The dashboard uses authenticated roles. Course sessions use isolated synthetic data.
 - **Heuristic screening:** Weighted regex rules can miss significant incidents or flag benign text; no independently validated accuracy and no legal decision authority.
-- **Drafts are templates:** No final Form 8-K is produced, filed, or approved. Nature, scope, timing, and impact require legal confirmation.
-- **Lifecycle and integrity gaps:** `CLOSED` has no route. Review and draft histories exist; conditional state updates protect competing assessments/reviews, with transaction races verified on PostgreSQL. A complete mutation audit trail and tamper-evident storage remain planned. `/health` does not prove database readiness.
+- **Disclosure review:** Form 8-K drafts support internal review and version download. Filing and subsequent amendments are separate processes.
+- **Lifecycle:** The workspace tracks materiality and internal draft preparation. The legacy `CLOSED` state remains available as a read filter.
 - **Testing gaps:** Full cross-team conformance and performance/security testing are not established. Isolated reset restores Team 105 candidate fixtures, not a pod-agreed dataset. Code/component/system coverage is explicitly unknown. Test sessions/reports live in one process, capped at 32 per registry, and disappear after restart; run one worker/instance.
 
 ## Repository layout

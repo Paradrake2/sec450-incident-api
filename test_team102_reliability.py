@@ -8,12 +8,12 @@ import sys
 from threading import Barrier
 
 import pytest
-from fastapi.testclient import TestClient
+from legacy_test_client import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from main import Base, IncidentRow, create_incident_app, initialize_database, team102_source_index
+from main import IncidentRow, create_incident_app, initialize_database, team102_source_index
 from testing_database import disposable_engine
 
 
@@ -211,7 +211,7 @@ finally:
 ])
 def test_startup_refuses_a_malformed_existing_identity_index(tmp_path, definition):
     with disposable_engine(tmp_path) as database:
-        Base.metadata.create_all(database)
+        initialize_database(database)
         team102_source_index.drop(database)
         with database.begin() as connection:
             connection.exec_driver_sql(definition)

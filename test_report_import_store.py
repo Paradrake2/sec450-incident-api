@@ -34,7 +34,6 @@ RAW_REPORT = (
 def database(tmp_path):
     with disposable_engine(tmp_path) as engine:
         # Unit tests explicitly prepare only the private import metadata.
-        # Application startup must not create these tables in production.
         ReportImportBase.metadata.create_all(engine)
         yield engine
 
@@ -288,13 +287,22 @@ def test_import_does_not_create_its_own_tables(tmp_path):
         assert inspect(empty).get_table_names() == []
 
 
-def test_private_metadata_and_imports_leave_all_incident_and_review_state_untouched(database):
+@pytest.fixture
+def product_database(tmp_path):
+    from main import initialize_database
+
+    with disposable_engine(tmp_path) as engine:
+        initialize_database(engine)
+        yield engine
+
+
+def test_private_metadata_and_imports_leave_all_incident_and_review_state_untouched(product_database):
+    database = product_database
     # conftest selects a disposable application URL before this import.
     import main
 
     assert ReportImportBase.metadata is not main.Base.metadata
     assert not set(ReportImportBase.metadata.tables).intersection(main.Base.metadata.tables)
-    main.initialize_database(database)
     review = dumps({
         "decision": "NOT_MATERIAL", "reviewer": "synthetic-reviewer",
         "reviewedAt": FETCHED_AT.isoformat(),
@@ -329,10 +337,10 @@ def test_private_metadata_and_imports_leave_all_incident_and_review_state_untouc
     assert app_rows() == before
 
 
-def test_original_application_startup_metadata_excludes_private_import_tables(tmp_path):
-    import main
+def test_course_startup_does_not_create_private_report_import_tables(tmp_path):
+    from main import initialize_course_database
+    from migration_tools import LEGACY_TABLES
 
     with disposable_engine(tmp_path) as empty:
-        main.initialize_database(empty)
-        assert set(inspect(empty).get_table_names()) == set(main.Base.metadata.tables)
-        assert not set(ReportImportBase.metadata.tables).intersection(inspect(empty).get_table_names())
+        initialize_course_database(empty)
+        assert set(inspect(empty).get_table_names()) == LEGACY_TABLES | {"auth_users", "incident_evidence", "audit_events"}

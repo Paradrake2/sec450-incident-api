@@ -62,7 +62,6 @@ database in `test_api.py`, not against Render.
 - No unlink operation exists in the Phase 2 shared contract.
 - The public demo API has no authentication. Treat all stored data as synthetic.
 - Startup backfill assumes one worker, as in the current Render command.
-  Production deployments should migrate legacy data once under migration
-  locking rather than perform concurrent application-startup migrations.
-- Database foreign-key enforcement in SQLite varies by connection settings;
-  API handlers validate existence explicitly, and PostgreSQL enforces FK rules.
+  Product schema migrations are serialized by the database.
+- The product and course initializers enable foreign-key enforcement in SQLite.
+  API handlers also validate related incident IDs explicitly.

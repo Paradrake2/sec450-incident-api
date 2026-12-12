@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 
 from course_fixtures import load_fixture_profile, make_fixture_seed
 from course_system import create_course_app
+from course_line_coverage import CourseLineCoverage
 from incident_suite import build_incident_cases
 from system_sessions import SystemSessionRegistry, course_store_factory
 from tester_app import create_tester_app
@@ -59,7 +60,7 @@ def _build_commit():
 
 def build_delivery_app(*, public_base_url, local=False, database_engine=None,
                        registry=None, gateway=None, approved_targets=None):
-    from main import create_incident_app, initialize_database
+    from main import create_incident_app, initialize_course_database
 
     if type(local) is not bool:
         raise ValueError("Local delivery mode must be an explicit boolean")
@@ -71,7 +72,7 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
     system_base = ApprovedTargets((public_base_url.rstrip("/") + "/system",), allow_loopback=local).targets[0]
     if not local and not system_base.startswith("https://"):
         raise ValueError("Public delivery requires HTTPS")
-    normal = create_incident_app(database_engine)
+    normal = create_incident_app(database_engine, auth_origin=public_base_url)
     isolated = create_incident_app(database_engine)
     profile = load_fixture_profile()
     if registry is None:
@@ -83,8 +84,9 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
             raise ValueError("COURSE_TEST_ALLOW_SHARED_DATABASE must be 0 or 1")
         registry = SystemSessionRegistry(
             course_store_factory(url, allow_shared_database=shared == "1"),
-            initialize_database, max_sessions=MAX_SESSIONS, seed=make_fixture_seed(profile),
+            initialize_course_database, max_sessions=MAX_SESSIONS, seed=make_fixture_seed(profile),
         )
+    registry.line_coverage = CourseLineCoverage()
     course = create_course_app(incident_app=isolated, registry=registry)
     if approved_targets is None:
         raw = os.environ.get("TESTER_ALLOWED_TARGETS")
@@ -100,7 +102,7 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
     cases = build_incident_cases(gateway, isolated_reset_targets=(system_base,), allow_loopback=local)
     coordinator = TesterCoordinator(
         gateway=gateway, cases=cases, setup_timeout=SETUP_SECONDS,
-        run_timeout=RUN_SECONDS, max_sessions=MAX_SESSIONS,
+        run_timeout=RUN_SECONDS, max_sessions=MAX_SESSIONS, coverage_target=system_base,
         target_cases={PEER_BASE: build_team102_cases(gateway, os.environ.get("SEC450_KEY"))}
         if PEER_BASE in approved_targets else {},
     )
@@ -111,8 +113,9 @@ def build_delivery_app(*, public_base_url, local=False, database_engine=None,
         try:
             async with normal.router.lifespan_context(normal):
                 async with course.router.lifespan_context(course):
-                    log.info("delivery ready mode=%s commit=%s", "local" if local else "public", _build_commit() or "unknown")
-                    yield
+                    with registry.line_coverage.lifespan():
+                        log.info("delivery ready mode=%s commit=%s", "local" if local else "public", _build_commit() or "unknown")
+                        yield
         finally:
             await gateway.aclose()
 

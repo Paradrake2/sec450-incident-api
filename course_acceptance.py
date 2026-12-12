@@ -78,7 +78,7 @@ async def run_acceptance(tester_base, target_base, *, local=False, transport=Non
         "tester_base": tester_base, "target_base": target_base,
         "control_checks": checks, "counts": counts,
         "conformance_established": False,
-        "qualification": "Observed checks only; skipped scope/fixtures/labels and unknown coverage remain unresolved.",
+        "qualification": "Observed checks and reported coverage only; scope/fixtures/labels and any unknown measurements remain unresolved.",
         "report": report.model_dump(mode="json"),
     }
 

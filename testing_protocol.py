@@ -79,6 +79,14 @@ class SuiteCoverage(ProtocolModel):
     code: CoverageMeasure
     component: CoverageMeasure
     system: CoverageMeasure
+    model: CoverageMeasure | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_coverage(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        value = handler(self)
+        if self.model is None:
+            value.pop("model", None)
+        return value
 
 
 class SystemReport(ProtocolModel):

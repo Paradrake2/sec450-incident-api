@@ -12,11 +12,12 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from dotenv import dotenv_values
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from incident_store import InvalidIncidentError, save_incident
+from evidence_store import IMPORTER_ACTOR, EvidenceRow, add_evidence, record_event
+from incident_store import IncidentRow, InvalidIncidentError, save_incident
 from migration_tools import migration_config
 from report_import_store import ImportReceipt, import_report, stage_report
 from request_models import CreateIncident
@@ -63,6 +64,19 @@ def import_one(engine, report_id: int, *, client=None, fixture: Path | None = No
     return import_report(engine, _fetch_one(engine, report_id, client=client, fixture=fixture))
 
 
+def _current_source_evidence(session, incident_id):
+    """Latest uncorrected source evidence, else the submitted log; None if neither."""
+    superseded = select(EvidenceRow.supersedes_id).where(EvidenceRow.supersedes_id.isnot(None))
+    current = select(EvidenceRow).where(
+        EvidenceRow.incident_id == incident_id, EvidenceRow.id.not_in(superseded),
+    ).order_by(EvidenceRow.revision.desc())
+    for kind in ("source_report", "submitted_log"):
+        row = session.scalars(current.where(EvidenceRow.kind == kind)).first()
+        if row is not None:
+            return row
+    return None
+
+
 @dataclass(frozen=True)
 class IncidentImportReceipt:
     incident_id: str
@@ -70,7 +84,7 @@ class IncidentImportReceipt:
     report: ImportReceipt
 
 
-def import_incident(engine, report_id: int, *, client=None, fixture: Path | None = None):
+def import_incident(engine, report_id: int, *, client=None, fixture: Path | None = None, analysis_provider=None):
     """Fetch, validate and convert before atomically retaining evidence/incident.
 
     Retrying returns the existing incident without replacing its evidence or
@@ -87,6 +101,7 @@ def import_incident(engine, report_id: int, *, client=None, fixture: Path | None
     if fetch.retrieval_method == "fixture":
         payload["source"] = f"team102-fixture:report:{report_id}"
     data = CreateIncident(**payload)
+    analysis_job = None
     with Session(engine) as session, session.begin():
         report = stage_report(session, fetch)
         try:
@@ -95,7 +110,39 @@ def import_incident(engine, report_id: int, *, client=None, fixture: Path | None
             raise SourceApiError(
                 "invalid_report", "Team 102 report cannot be converted to an incident"
             ) from None
+        # Use the same incident write lock as evidence append and review.
+        # This prevents a changed upstream snapshot racing a reviewed revision.
+        if not created:
+            session.execute(update(IncidentRow).where(IncidentRow.id == row.id).values(title=IncidentRow.title))
+            session.refresh(row)
+        evidence = None
+        if created:
+            evidence = add_evidence(
+                session, row.id, row.log, kind="source_report", actor=IMPORTER_ACTOR,
+                source_snapshot_id=report.snapshot_id, submitted_at=row.created_at,
+            )
+        elif report.created:
+            # Changed upstream content: link the new snapshot as a correction
+            # of the incident's current source evidence. The incident is untouched.
+            evidence = add_evidence(
+                session, row.id, data.log, kind="source_report", actor=IMPORTER_ACTOR,
+                supersedes=_current_source_evidence(session, row.id),
+                reason="Team 102 report content changed upstream",
+                source_snapshot_id=report.snapshot_id,
+            )
+        record_event(
+            session, "report.imported", row.id, entity_id=report.snapshot_id, actor=IMPORTER_ACTOR,
+            observationId=report.observation_id, incidentCreated=created,
+            snapshotCreated=report.created, evidenceId=evidence.id if evidence else None,
+        )
+        if evidence is not None and analysis_provider is not None and row.state != "CLOSED":
+            from incident_workflow import reserve_analysis, run_automatic_analysis
+
+            analysis_job = reserve_analysis(session, row.id, evidence.revision, analysis_provider,
+                                            username=IMPORTER_ACTOR, automatic=True)
         receipt = IncidentImportReceipt(incident_id=row.id, created=created, report=report)
+    if analysis_job is not None:
+        run_automatic_analysis(engine, analysis_job, analysis_provider)
     return receipt
 
 

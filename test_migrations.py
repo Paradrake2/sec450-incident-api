@@ -17,18 +17,30 @@ from testing_database import disposable_engine
 
 IDENTITY_INDEX = "uq_incidents_team102_source"
 IDENTITY_PREDICATE = "substr(source, 1, 15) = 'team102:report:' OR substr(source, 1, 23) = 'team102-fixture:report:'"
-HEAD_REVISION = "0003_team102_identity"
+IDENTITY_REVISION = "0003_team102_identity"
+HEAD_REVISION = "0007_item_105_document"
 
 
-def _legacy_metadata():
-    """Retain the revision 0001 fixture before the additive identity index."""
+def _legacy_metadata(*, identity_index=False):
+    """Build the pre-authentication schema used by adoption and migration fixtures."""
     metadata = sa.MetaData()
-    for table in Base.metadata.sorted_tables:
-        table.to_metadata(metadata)
-    incidents = metadata.tables["incidents"]
-    for index in list(incidents.indexes):
-        if index.name == IDENTITY_INDEX:
-            incidents.indexes.remove(index)
+    for name in ("incidents", "incident_relations", "disclosure_drafts"):
+        Base.metadata.tables[name].to_metadata(metadata)
+    sa.Table(
+        "incident_reviews", metadata,
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("incident_id", sa.String(36), sa.ForeignKey("incidents.id"),
+                  nullable=False, index=True),
+        sa.Column("decision", sa.String(20), nullable=False),
+        sa.Column("reviewer", sa.Text(), nullable=False),
+        sa.Column("rationale", sa.Text(), nullable=True),
+        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False),
+    )
+    if not identity_index:
+        incidents = metadata.tables["incidents"]
+        for index in list(incidents.indexes):
+            if index.name == IDENTITY_INDEX:
+                incidents.indexes.remove(index)
     return metadata
 
 
@@ -38,12 +50,16 @@ def database_engine():
         yield engine
 
 
-def _populate_legacy(engine, *, current_metadata=False):
-    metadata = Base.metadata if current_metadata else _legacy_metadata()
+def _populate_legacy(engine, *, identity_index=False):
+    metadata = _legacy_metadata(identity_index=identity_index)
     metadata.create_all(engine)
+    _insert_legacy_rows(engine, metadata)
+
+
+def _insert_legacy_rows(engine, metadata):
     now = datetime(2026, 10, 31, 12, tzinfo=UTC)
     with engine.begin() as connection:
-        connection.execute(Base.metadata.tables["incidents"].insert(), [
+        connection.execute(metadata.tables["incidents"].insert(), [
             {
                 "id": identifier, "title": f"Synthetic {identifier}", "log": "preserved evidence",
                 "occurred_at": now, "created_at": now, "source": "fixture",
@@ -53,15 +69,15 @@ def _populate_legacy(engine, *, current_metadata=False):
             }
             for identifier in ("a", "b")
         ])
-        connection.execute(Base.metadata.tables["incident_reviews"].insert(), [
+        connection.execute(metadata.tables["incident_reviews"].insert(), [
             {"id": "review-1", "incident_id": "a", "decision": "NOT_MATERIAL",
              "reviewer": "first", "rationale": "initial", "reviewed_at": now},
             {"id": "review-2", "incident_id": "a", "decision": "MATERIAL",
              "reviewer": "second", "rationale": "escalated", "reviewed_at": now},
         ])
-        connection.execute(Base.metadata.tables["incident_relations"].insert(),
+        connection.execute(metadata.tables["incident_relations"].insert(),
                            {"incident_a_id": "a", "incident_b_id": "b"})
-        connection.execute(Base.metadata.tables["disclosure_drafts"].insert(), [
+        connection.execute(metadata.tables["disclosure_drafts"].insert(), [
             {"id": "draft-1", "incident_id": "a", "draft": "version one", "generated_at": now, "final": False},
             {"id": "draft-2", "incident_id": "a", "draft": "version two", "generated_at": now, "final": False},
         ])
@@ -71,7 +87,7 @@ def _legacy_rows(engine):
     with engine.connect() as connection:
         return {
             name: connection.execute(sa.select(table).order_by(*table.primary_key.columns)).all()
-            for name, table in Base.metadata.tables.items()
+            for name, table in _legacy_metadata().tables.items()
         }
 
 
@@ -104,11 +120,13 @@ def test_fresh_upgrade_uses_only_the_supplied_engine(database_engine, monkeypatc
     assert _revision(database_engine) == HEAD_REVISION
     inspector = sa.inspect(database_engine)
     assert set(inspector.get_table_names()) == (
-        migration_tools.LEGACY_TABLES | migration_tools.REPORT_IMPORT_TABLES | {"alembic_version"}
+        migration_tools.LEGACY_TABLES | migration_tools.REPORT_IMPORT_TABLES
+        | migration_tools.AUTH_TABLES | {
+            "incident_evidence", "audit_events", "alembic_version", "incident_analysis_runs",
+            "incident_filing_deadlines", "disclosure_generation_attempts", "disclosure_versions",
+        }
     )
-    # A freshly migrated baseline must satisfy the same adoption contract.
     with database_engine.connect() as connection:
-        migration_tools._validate_baseline(connection)
         assert compare_metadata(
             MigrationContext.configure(connection), [Base.metadata, ReportImportBase.metadata],
         ) == []
@@ -117,6 +135,27 @@ def test_fresh_upgrade_uses_only_the_supplied_engine(database_engine, monkeypatc
         for item in inspector.get_unique_constraints("source_report_snapshots")
     } == {("uq_source_report_snapshot_semantic", ("source_system", "source_report_id", "canonical_sha256"))}
     assert inspector.get_foreign_keys("source_report_observations")[0]["referred_table"] == "source_report_snapshots"
+
+
+def test_upgrade_from_previous_head_preserves_populated_incidents_and_imports(database_engine):
+    with database_engine.begin() as connection:
+        command.upgrade(migration_tools.migration_config(connection), IDENTITY_REVISION)
+    _insert_legacy_rows(database_engine, _legacy_metadata())
+    imports = _import_rows(database_engine)
+    before = _legacy_rows(database_engine)
+    with database_engine.connect() as connection:
+        import_rows = {name: connection.execute(sa.select(table)).all() for name, table in imports.tables.items()}
+
+    migration_tools.upgrade_database(database_engine)
+
+    assert _revision(database_engine) == HEAD_REVISION
+    assert _legacy_rows(database_engine) == before
+    with database_engine.connect() as connection:
+        assert connection.execute(sa.text(
+            "SELECT reviewer, reviewer_user_id FROM incident_reviews ORDER BY id"
+        )).all() == [("first", None), ("second", None)]
+        assert {name: connection.execute(sa.select(table)).all()
+                for name, table in imports.tables.items()} == import_rows
 
 
 def test_adopts_current_populated_schema_without_changing_any_legacy_rows(database_engine):
@@ -128,7 +167,7 @@ def test_adopts_current_populated_schema_without_changing_any_legacy_rows(databa
 
 
 def test_adopts_startup_schema_with_the_exact_report_identity_index(database_engine):
-    _populate_legacy(database_engine, current_metadata=True)
+    _populate_legacy(database_engine, identity_index=True)
     before = _legacy_rows(database_engine)
     migration_tools.upgrade_database(database_engine)
     assert _legacy_rows(database_engine) == before
@@ -320,7 +359,7 @@ def test_identity_index_validation_accepts_postgres_reflection_without_changing_
         },
     }
     assert migration_tools._valid_team102_identity_index(reflected, "postgresql")
-    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(HEAD_REVISION).module
+    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(IDENTITY_REVISION).module
     assert migration._matching_index(reflected, "postgresql")
     reflected["dialect_options"]["postgresql_where"] = reflected["dialect_options"]["postgresql_where"].replace("team102", "TEAM102")
     assert not migration_tools._valid_team102_identity_index(reflected, "postgresql")
@@ -328,7 +367,8 @@ def test_identity_index_validation_accepts_postgres_reflection_without_changing_
 
 
 def test_identity_downgrade_removes_only_the_index(database_engine):
-    migration_tools.upgrade_database(database_engine)
+    with database_engine.begin() as connection:
+        command.upgrade(migration_tools.migration_config(connection), IDENTITY_REVISION)
     _insert_sources(database_engine, [("api", "team102:report:17")])
     imports = _import_rows(database_engine)
     before = _legacy_rows(database_engine)
@@ -348,7 +388,7 @@ def test_identity_downgrade_removes_only_the_index(database_engine):
 
 @pytest.mark.parametrize("dialect", [sqlite.dialect(), postgresql.dialect()])
 def test_identity_migration_compiles_the_same_partial_unique_index_for_both_databases(monkeypatch, dialect):
-    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(HEAD_REVISION).module
+    migration = ScriptDirectory.from_config(migration_tools.migration_config()).get_revision(IDENTITY_REVISION).module
     engine = sa.create_mock_engine(f"{dialect.name}://", lambda sql, *args, **kwargs: None)
     monkeypatch.setattr(migration.op, "get_bind", lambda: engine)
     monkeypatch.setattr(migration.sa, "inspect", lambda connection: type("Inspector", (), {

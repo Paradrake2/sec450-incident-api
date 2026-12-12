@@ -1,0 +1,24 @@
+flowchart TB
+    Sources["Security tools, incident tickets, business impact evidence, and reviewer updates"]
+    Sources --> Interface["Shared incident service"]
+    Interface --> Evidence["Preserve original evidence and corrections"]
+    Evidence --> Incident["Maintain the structured incident record"]
+    Incident --> EvidenceAI["Analyze each active evidence record"]
+    EvidenceAI --> Advisory["Summarize the case and surface materiality signals"]
+    Advisory --> Review["Human materiality review"]
+    Review --> Choice{"Material?"}
+    Choice -->|No| Monitor["Record determination and monitor"]
+    Monitor -->|New evidence| Evidence
+    Choice -->|Yes| Decision["Commit determination and supporting evidence"]
+    Decision --> Deadline["Track the four-business-day filing deadline"]
+    Deadline --> Draft["Generate and review Form 8-K Item 1.05"]
+    Draft --> Export["Save versions and export the working PDF"]
+    Export -.-> Availability{"Required information unavailable?"}
+    Availability -->|No| Filing["External SEC filing"]
+    Availability -->|Yes| Initial["External initial filing and continued investigation"]
+    Initial --> Amendment["External amendment when required information becomes available"]
+    Filing -.-> Audit
+    Amendment -.-> Audit
+    Evidence --> Audit["Preserve evidence, decisions, versions, and audit history"]
+    Decision --> Audit
+    Export --> Audit

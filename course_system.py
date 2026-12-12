@@ -134,7 +134,7 @@ def create_course_app(incident_app=None, registry=None):
                     os.environ.get("COURSE_TEST_DATABASE_URL"),
                     allow_shared_database=shared_flag == "1",
                 ),
-                main.initialize_database,
+                main.initialize_course_database,
             )
     if registry is None:
         raise ValueError(

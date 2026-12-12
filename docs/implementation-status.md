@@ -4,6 +4,10 @@ The Phase 4 delivery is merged and deployed at release `8f6ce364`. It combines t
 
 This document describes implemented capabilities and their limits. The [delivery runbook](phase4-delivery.md), [test and acceptance mapping](phase4-test-mapping.md), and [system models](system-models.md) provide operational and design details.
 
+## Authenticated product workflow
+
+The dashboard at `/dashboard` supports evidence revisions, provider-assisted analysis, authorized materiality review, deadline tracking, and versioned Item 1.05 disclosure drafts. The course endpoints continue to use the shared incident API and isolated stores. [Product workflow](product-workflow.md)
+
 ## Capability status
 
 | Capability | Implemented behavior | Requirements / implementation |
@@ -12,6 +16,7 @@ This document describes implemented capabilities and their limits. The [delivery
 | Retrieval and filtering | Lists incidents, filters by state, and retrieves an incident with its assessment, review, and related IDs. | REQ-02, REQ-04; `main.py` |
 | Advisory assessment | Deterministic screening of plain-text logs. Positive flags enter `POTENTIALLY_MATERIAL`; negative flags enter `UNDER_REVIEW`. Assessment alone cannot confirm materiality. | REQ-03, REQ-04; `triage.py`, `main.assess` |
 | Human review and history | Accepted decisions update state and append a review record in one transaction. A later material decision can escalate `NOT_MATERIAL`; material downgrades and invalid repeated decisions are rejected. Reviewer identity is submitted text, not verified identity. | REQ-04, REQ-05; `main.review`, `incident_reviews` |
+| Account authentication | Operators can provision the first administrator. Product login, logout, and session lookup are available under `/auth`. The dashboard and incident data require an authenticated product session. | [Authentication and provisioning](authentication.md) |
 | Related incidents | Stores each undirected pair once; retrieval is symmetric. Linking does not change assessment or review state. Self-links, duplicates, missing incidents, and closed-state writes are rejected. | REQ-06, REQ-08; `incident_relations` |
 | Disclosure drafts | Requires a stored human `MATERIAL` review. Each draft is retained as a separate version with `final: false`. No filing is performed. | REQ-05, REQ-07, REQ-08; `disclosure_templates.py`, `disclosure_drafts` |
 | Reset | Product-root reset deletes incident, review, relation, and draft records. Isolated-system reset also restores candidate fixtures in the selected store. Shared fixture agreement remains open. | REQ-08; `main.reset`, `course_fixtures.py` |
@@ -25,11 +30,11 @@ The historical common interface remains OpenAPI **3.1.0**, contract version **1.
 
 Database-backed routes obtain a request-scoped SQLAlchemy session through `main.get_engine` and `main.get_session`. Product requests select the configured application engine. Isolated course requests receive a server-owned engine and fixture callback through trusted request state; request parameters cannot select a database. Invalid or unprepared course contexts never fall back to product storage.
 
-`main.initialize_database(engine)` creates the four incident tables and runs legacy review and relationship backfills against that explicit engine. Configure the application engine before entering its lifespan when startup must use an alternate store. A request dependency override does not redirect startup or initialize its selected store automatically. Uncommitted changes roll back when a request session closes; routes commit accepted mutations before returning success.
+`main.initialize_database(engine)` upgrades the explicit product engine to Alembic head and then runs legacy review and relationship backfills. Course startup creates only its incident tables and an empty local user table for the review foreign key. Configure the application engine before entering its lifespan when startup must use an alternate store. A request dependency override does not redirect startup or initialize its selected store automatically. Uncommitted changes roll back when a request session closes; routes commit accepted mutations before returning success.
 
 PostgreSQL is supported for application and course storage. Disposable SQLite remains available for development and regression tests. Conditional assessment and review updates reject competing stale transitions with `409`; a successful review and its history append remain atomic. Timezone-bearing occurrence instants are normalized before persistence so SQLite and PostgreSQL preserve the same instant.
 
-Managed migrations support fresh databases and validated adoption of the legacy incident schema. Partial or drifted schemas are refused rather than silently adopted. Source snapshot and observation tables are migration-owned metadata and are not created by incident API startup. Existing SQLite data is not automatically migrated into PostgreSQL. Database readiness, recovery verification, and broader operational hardening remain incomplete F-01 work; the health route is not a database-readiness probe.
+Managed migrations support fresh databases and validated adoption of the legacy incident schema. Partial or drifted schemas are refused rather than silently adopted. The product migrations also create the private source snapshot and observation tables. Existing SQLite data is not automatically migrated into PostgreSQL. Database readiness, recovery verification, and broader operational hardening remain incomplete F-01 work; the health route is not a database-readiness probe.
 
 ## Isolated system and tester composition
 

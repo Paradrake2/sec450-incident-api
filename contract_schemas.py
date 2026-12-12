@@ -59,3 +59,29 @@ class ReviewHistoryResponse(ReviewResponse):
 
 class DisclosureHistoryResponse(DisclosureResponse):
     id: str
+
+
+class EvidenceResponse(BaseModel):
+    """Implementation extension; not part of the common pod contract."""
+    id: str
+    revision: int
+    kind: Literal["submitted_log", "source_report", "note"]
+    content: str
+    contentSha256: str
+    sourceSnapshotId: str | None = None
+    supersedesEvidenceId: str | None = None
+    supersededByEvidenceId: str | None = None
+    reason: str | None = None
+    submittedBy: str | None = None
+    submittedAt: DateTimeString
+
+
+class AuditEventResponse(BaseModel):
+    """Implementation extension; not part of the common pod contract."""
+    id: str
+    incidentId: str
+    recordedAt: DateTimeString
+    action: str
+    entityId: str | None = None
+    actor: str | None = None
+    detail: dict

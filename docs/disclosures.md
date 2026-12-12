@@ -1,5 +1,7 @@
 # Phase 4 — Disclosure generation and draft history (REQ-07 / AC-07)
 
+For the authenticated dashboard's Form 8-K draft, deadline, and version workflow, see [Product workflow](product-workflow.md). This page describes the shared legacy disclosure operation.
+
 ## Scope and the shared API
 
 The existing `POST /api/v1/incidents/{incidentId}/disclosure` keeps its original
@@ -40,9 +42,8 @@ materiality. A draft is a *starting point*, not a compliant SEC filing.
 
 Every successful draft generation inserts a new row into `disclosure_drafts`
 with a unique UUID, incident foreign key, non-final draft text, and generation
-timestamp. Records persist across service restarts. The table is created on
-startup by SQLAlchemy `create_all`; it does **not** modify existing tables or
-delete existing incidents, human reviews, or incident relations.
+timestamp. Records persist across service restarts. The product schema is
+managed by Alembic, and course sessions create the table in disposable stores.
 
 The previous implementation returned draft text without storing it, so
 **previously generated drafts cannot be recovered**. There is no backfill.

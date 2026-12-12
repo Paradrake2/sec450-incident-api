@@ -9,6 +9,8 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 import main
+from auth.models import RoleName
+from auth.service import AccountService
 from course_fixtures import load_fixture_profile, make_fixture_seed
 from delivery_app import build_delivery_app
 from system_sessions import SystemSessionRegistry, course_store_factory
@@ -30,6 +32,18 @@ GAPS = {
     "plan.server-failure-responses",
     "plan.disclosure-quality",
 }
+
+
+async def authenticate_product(client, engine):
+    accounts = AccountService(engine)
+    account = accounts.create_user(username="delivery-admin", email="delivery-admin@example.test",
+                                   display_name="Delivery test administrator",
+                                   password="synthetic delivery password")
+    accounts.assign_role(account.id, RoleName.ADMINISTRATOR, reason="Synthetic delivery test")
+    response = await client.post("/auth/login", headers={"Origin": ORIGIN},
+                                 json={"identifier": "delivery-admin", "password": "synthetic delivery password"})
+    assert response.status_code == 200, response.text
+    client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf_token"]})
 
 
 class ComposedTransport(httpx.AsyncBaseTransport):
@@ -85,6 +99,7 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 transport=httpx.ASGITransport(app=application), base_url=ORIGIN
             ) as client,
         ):
+            await authenticate_product(client, normal)
             created = await client.post("/api/v1/incidents", json=BODY)
             assert created.status_code == 201
             sentinel = created.json()
@@ -108,12 +123,11 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 row.test_id for row in report.results if row.outcome == "skip"
             } == GAPS
             assert report.session_id == ident and report.target_url == TARGET
-            for measure in (
-                report.coverage.code,
-                report.coverage.component,
-                report.coverage.system,
-            ):
-                assert measure.covered is measure.total is None
+            assert 0 < report.coverage.code.covered <= report.coverage.code.total
+            assert report.coverage.component.covered == report.coverage.component.total == 7
+            assert 0 < report.coverage.system.covered < report.coverage.system.total
+            assert report.coverage.model.covered == 7
+            assert report.coverage.model.total == 9
             saved = await client.get(
                 "/tester/test/report", params={"session_id": ident}
             )
@@ -143,6 +157,15 @@ def test_composed_runner_executes_real_routes_and_preserves_normal_store(deliver
                 assert session.scalars(select(main.ReviewRow)).all() == []
                 assert session.scalars(select(main.DisclosureRow)).all() == []
             assert registry.report(ident).session_id == ident
+            assert registry.report(ident).coverage.code == report.coverage.code
+            # A newly prepared session must not inherit either the first
+            # session's hits or the authenticated product sentinel's hits.
+            second = await client.post("/system/test/setup", json={"session_id": "coverage-second", "setup": {}})
+            assert second.status_code == 201
+            assert registry.report("coverage-second").coverage.code.covered == 0
+            assert (await client.get("/system/api/v1/health", headers={"X-Test-Session-Id": "coverage-second"})).status_code == 200
+            assert 0 < registry.report("coverage-second").coverage.code.covered < report.coverage.code.covered
+            assert registry.report(ident).coverage.code == report.coverage.code
 
     asyncio.run(scenario())
 
@@ -159,6 +182,7 @@ def test_course_reset_restores_candidate_fixtures_and_keeps_other_sessions(deliv
                 transport=httpx.ASGITransport(app=application), base_url=ORIGIN
             ) as client,
         ):
+            await authenticate_product(client, _normal)
             assert (
                 await client.post("/api/v1/incidents", json=BODY)
             ).status_code == 201
@@ -290,6 +314,8 @@ def test_course_requests_fail_closed_before_setup_and_for_unknown_header(deliver
                 headers={"X-Test-Session-Id": "not-prepared"},
             )
             assert unknown.status_code == 404 and unknown.json()["source"] == "system"
+            assert (await client.get("/api/v1/incidents")).status_code == 401
+            await authenticate_product(client, _normal)
             assert (await client.get("/api/v1/incidents")).json() == []
             assert (
                 await client.post("/tester/test/setup", json={"target_url": ORIGIN})
