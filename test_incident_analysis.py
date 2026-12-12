@@ -239,7 +239,10 @@ def test_gemini_structured_analysis_and_draft(snapshot, result, disclosure):
         schema = generation["responseJsonSchema"]
         assert "maxLength" not in dumps(schema)
         assert "maxItems" not in dumps(schema)
-        assert schema["additionalProperties"] is False
+        object_schemas = [schema, *(item for item in schema["$defs"].values() if "properties" in item)]
+        for item in object_schemas:
+            assert item["additionalProperties"] is False
+            assert set(item["required"]) == set(item["properties"])
         expected = result if not requests else disclosure
         assert set(schema["required"]) == set(expected)
         requests.append(request)
@@ -253,6 +256,19 @@ def test_gemini_structured_analysis_and_draft(snapshot, result, disclosure):
     assert client(snapshot).model_dump() == result
     assert client.draft(snapshot).model_dump() == disclosure
     assert len(requests) == 2
+
+
+def test_analysis_prompt_example_matches_strict_response_contract():
+    example = loads(analysis._ANALYSIS_EXAMPLE_INPUT)
+    snapshot = analysis.AnalysisInput(example["title"], example["workingSummary"], [
+        analysis.EvidenceSource(entry["evidenceId"], entry["title"], entry["content"])
+        for entry in example["evidence"]
+    ])
+    result = analysis.validate_analysis(analysis._ANALYSIS_EXAMPLE_OUTPUT, snapshot, require_documents=True)
+    assert result.unknowns and result.conflicts
+    assert result.materialityRecommendation.indicators == ["service_outage"]
+    assert [document.evidenceId for document in result.documents] == [item.id for item in snapshot.evidence]
+    assert result.documents[0].facts == []
 
 
 @pytest.mark.parametrize("alteration", ["blocked", "truncated", "tool", "wrong-citation", "long-note", "extra-candidate"])
@@ -272,10 +288,39 @@ def test_gemini_response_validation(snapshot, result, alteration):
         document = gemini_document(result)
     else:
         document["candidates"] *= 2
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return http_reply(document)
+
     with pytest.raises(analysis.AnalysisFailure) as caught:
-        gemini_provider(lambda request: http_reply(document))(snapshot)
+        gemini_provider(handle)(snapshot)
     assert caught.value.code == "ANALYSIS_INVALID_OUTPUT"
     assert "Private provider text" not in str(caught.value)
+    assert len(requests) == (2 if alteration in {"wrong-citation", "long-note"} else 1)
+
+
+@pytest.mark.parametrize("bad_output", ["missing-key", "wrong-quote"])
+def test_gemini_regenerates_a_validated_result_once(snapshot, result, bad_output):
+    bad_result = loads(dumps(result))
+    if bad_output == "missing-key":
+        del bad_result["unknowns"]
+    else:
+        bad_result["documents"][0]["summary"]["evidenceRefs"][0]["quote"] = "Model-invented quote."
+    requests = []
+
+    def handle(request):
+        payload = loads(request.content)
+        requests.append(payload)
+        return http_reply(gemini_document(bad_result if len(requests) == 1 else result))
+
+    assert gemini_provider(handle)(snapshot).model_dump() == result
+    first, retry = requests
+    assert first["contents"] == retry["contents"]
+    assert first["generationConfig"] == retry["generationConfig"]
+    assert "prior response failed application validation" in retry["systemInstruction"]["parts"][0]["text"]
+    assert "Model-invented quote" not in dumps(retry)
 
 
 @pytest.mark.parametrize("ellipsis", [" ... ", "…"])

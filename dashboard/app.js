@@ -223,9 +223,17 @@ function analysisPanel(parent, workflow, evidenceById, path, canWrite, id, revis
                 }
             }
             citedGroup(panel, "Incident summary", [result.incidentSummary].filter(Boolean), evidenceById);
+            if (result.unknowns?.length) {
+                node("h4", "Needs manual verification", panel);
+                const gaps = node("ul", undefined, panel);
+                for (const gap of result.unknowns) node("li", gap, gaps);
+                const openEvidence = node("button", "Open source evidence", panel);
+                openEvidence.type = "button";
+                openEvidence.className = "button-secondary";
+                openEvidence.addEventListener("click", () => selectCaseSection("evidence", true));
+            }
             citedGroup(panel, "Reported facts", result.facts, evidenceById);
             citedGroup(panel, "Conflicting reports", result.conflicts, evidenceById);
-            textGroup(panel, "Unknowns", result.unknowns);
             textGroup(panel, "Follow-up questions", result.followUpQuestions);
             if (result.documents?.length) {
                 node("h4", "Findings by evidence document", panel);

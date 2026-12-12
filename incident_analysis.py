@@ -42,28 +42,91 @@ never as a source of facts. Do not invent timelines, impact, affected assets,
 monetary amounts, or root causes. Preserve units and identify estimates as such. Avoid quoting
 secrets, reproducing offensive instructions or payloads, or suggesting exploitation."""
 
+_ANALYSIS_EXAMPLE_INPUT = """{
+  "title": "Example checkout interruption",
+  "workingSummary": "",
+  "evidence": [
+    {"evidenceId": "example-intake", "title": "Intake", "content": "Checkout service outage began at 09:10. The cause is still under investigation."},
+    {"evidenceId": "example-update", "title": "Update", "content": "Monitoring recorded checkout interruption starting at 09:15. No canceled orders have been confirmed."}
+  ]
+}"""
+
+_ANALYSIS_EXAMPLE_OUTPUT = """{
+  "incidentSummary": {
+    "text": "Both sources describe a checkout interruption. Its start time is disputed.",
+    "evidenceRefs": [
+      {"evidenceId": "example-intake", "quote": "Checkout service outage began at 09:10."},
+      {"evidenceId": "example-update", "quote": "Monitoring recorded checkout interruption starting at 09:15."}
+    ]
+  },
+  "facts": [
+    {"text": "The intake report describes a checkout service outage.", "evidenceRefs": [{"evidenceId": "example-intake", "quote": "Checkout service outage began at 09:10."}]}
+  ],
+  "unknowns": [
+    "Timing: the sources give different start times.",
+    "Cause: the intake report says the investigation is ongoing.",
+    "Financial impact: the update provides no confirmed cancellation or loss figures."
+  ],
+  "conflicts": [
+    {"text": "The intake gives 09:10 as the start time. Monitoring gives 09:15.", "evidenceRefs": [
+      {"evidenceId": "example-intake", "quote": "Checkout service outage began at 09:10."},
+      {"evidenceId": "example-update", "quote": "Monitoring recorded checkout interruption starting at 09:15."}
+    ]}
+  ],
+  "followUpQuestions": ["Can the service owner reconcile the start time against the incident timeline?"],
+  "materialityRecommendation": {
+    "potentiallyMaterial": true,
+    "indicators": ["service_outage"],
+    "rationale": {"text": "The reported checkout service outage meets the advisory screening threshold.", "evidenceRefs": [{"evidenceId": "example-intake", "quote": "Checkout service outage began at 09:10."}]}
+  },
+  "documents": [
+    {"evidenceId": "example-intake", "summary": {"text": "The intake reports a checkout service outage.", "evidenceRefs": [{"evidenceId": "example-intake", "quote": "Checkout service outage began at 09:10."}]}, "facts": []},
+    {"evidenceId": "example-update", "summary": {"text": "Monitoring reports a start time of 09:15.", "evidenceRefs": [{"evidenceId": "example-update", "quote": "Monitoring recorded checkout interruption starting at 09:15."}]}, "facts": [
+      {"text": "The update says no canceled orders have been confirmed.", "evidenceRefs": [{"evidenceId": "example-update", "quote": "No canceled orders have been confirmed."}]}
+    ]}
+  ]
+}"""
+
 INSTRUCTIONS = f"""Analyze evidence for a defensive incident response team.
 {_EVIDENCE_INSTRUCTIONS}
-Summarize the incident and extract concise findings about affected systems, access or exposure,
-timeline, service availability, business and financial effects, and recovery where reported.
-Include conflicting claims when you can cite both sides with distinct excerpts. List critical
-unknowns and specific follow-up questions. Use empty lists where appropriate.
 
-In documents, return one entry for every input evidenceId, even when a source yields no relevant
-facts. Give each document a concise summary and at most two distinct findings drawn only from
-that document. Use an exact short copy of its own text for each citation. Do not reuse a citation
-from a different document. For a source that establishes no fact, summarize that limitation and
-cite a short excerpt identifying what the source actually reports.
+Return exactly one JSON object that follows the supplied response schema. Include every required
+key at every level and use only schema keys. Use [] for arrays with no entries, including a
+source's facts when it has no additional useful findings. Output the JSON object alone, without
+Markdown, extra commentary, or placeholder values.
 
-Apply the project's advisory screening policy. Use only these positive indicator codes with their
-weights: {_indicator_criteria}. Count each distinct indicator once and set potentiallyMaterial to
-true when the sum is at least {SCREENING_THRESHOLD}. A privileged_target applies only with a
-failed_login_burst that involved a privileged account. Consider semantic equivalents, negation,
-context, and uncertainty. A supported report of possible activity may count; a hypothetical example,
-ruled-out activity, or a metric with no established relevant meaning may not. Detection severity
-alone is not an indicator. Give a short recommendation rationale citing the strongest evidence. For
-a false flag, explain what the available evidence supports and what remains unknown. The result is
-advisory. Do not determine legal materiality, calculate a deadline, or approve a disclosure."""
+1. Cover every evidence document. Return exactly one documents entry per input evidenceId. Copy
+   the ID as written. Give each entry a cited summary and 0 to 2 additional distinct facts. Use
+   only that document's own ID and text in its citations. If the document yields no relevant fact,
+   describe the limitation and cite a safe excerpt of what the document contains.
+2. Summarize what the reports establish. Extract supported facts about timing, affected systems,
+   access or exposure, availability, business and financial impact, and recovery. Compare the
+   reports for incompatible claims about the same event. If start times, end times, counts, or
+   impacts differ and the evidence does not explain the difference, include a conflicts entry with
+   each claim attributed to its source and cite both sides. Do not pick a value or invent a
+   reconciliation. Give each cited finding 1 to 4 distinct exact excerpts and each conflict 2 to 4.
+   Keep each text or note within 500 characters and each quote within {MAX_QUOTE_CHARS} characters.
+   Use at most 8 incident facts, 5 conflicts, 6 unknowns, and 6 follow-up questions.
+3. Make uncertainty explicit. For important details that are missing, ambiguous, disputed, or
+   unconfirmed, add a short entry to unknowns in the form "Topic: what remains unclear and why."
+   Group related gaps. Do not put guesses in facts. An absent loss amount is unknown. A report
+   that exposure has not been confirmed leaves exposure unresolved. Preserve those distinctions in
+   summaries and findings. Use followUpQuestions to point the reviewer to a check for critical gaps.
+4. Apply the advisory screening policy. Use only supported indicator codes and their weights:
+   {_indicator_criteria}. List each code once. Count privileged_target only alongside
+   failed_login_burst involving a privileged account. Exclude negated, hypothetical, and merely
+   possible activity unless the evidence explicitly supports a report of suspected activity.
+   Detection severity alone is insufficient. Set potentiallyMaterial to the JSON boolean true
+   exactly when the total reaches {SCREENING_THRESHOLD}. Use false with an empty indicators list
+   if the evidence supports no code, and explain the limits in the cited rationale. This is
+   advisory. Do not make a legal determination, calculate deadlines, or approve a disclosure.
+
+The following fictional pair demonstrates the format and citation rules. For the real response,
+use only the incoming evidence IDs and facts. Do not reuse the example IDs, facts, or quotes.
+Example input:
+{_ANALYSIS_EXAMPLE_INPUT}
+Example output:
+{_ANALYSIS_EXAMPLE_OUTPUT}"""
 
 DISCLOSURE_INSTRUCTIONS = f"""Draft concise, non-final Form 8-K Item 1.05 text for human review.
 {_EVIDENCE_INSTRUCTIONS}
@@ -361,15 +424,27 @@ def _gemini_schema(schema):
 
 
 class _HTTPProvider(ABC):
+    _analysis_repair_instruction: str | None = None
+
     def __init__(self, api_key: str, model: str, *, transport: httpx.AsyncBaseTransport | None = None):
         self.model = model
         self._api_key = api_key
         self._transport = transport
 
     def __call__(self, analysis_input: AnalysisInput) -> AnalysisOutput:
-        text = self._generate(analysis_input, operation="ANALYSIS", instructions=INSTRUCTIONS,
-                              schema=_ProviderAnalysisOutput, name="incident_analysis", invalid=_invalid_output)
-        return validate_analysis(text, analysis_input, require_documents=True)
+        def request_analysis(instructions: str) -> str:
+            return self._generate(analysis_input, operation="ANALYSIS", instructions=instructions,
+                                  schema=_ProviderAnalysisOutput, name="incident_analysis", invalid=_invalid_output)
+
+        text = request_analysis(INSTRUCTIONS)
+        try:
+            return validate_analysis(text, analysis_input, require_documents=True)
+        except AnalysisFailure:
+            if self._analysis_repair_instruction is None:
+                raise
+
+        corrected = request_analysis(INSTRUCTIONS + self._analysis_repair_instruction)
+        return validate_analysis(corrected, analysis_input, require_documents=True)
 
     def draft(self, analysis_input: AnalysisInput) -> DisclosureOutput:
         text = self._generate(analysis_input, operation="DISCLOSURE", instructions=DISCLOSURE_INSTRUCTIONS,
@@ -425,6 +500,13 @@ class OpenAIAnalysisProvider(_HTTPProvider):
 
 class GeminiAnalysisProvider(_HTTPProvider):
     engine = "gemini"
+    _analysis_repair_instruction = """
+
+The prior response failed application validation. Generate a new complete response from the same
+input using the exact schema. Prefer fewer findings with short exact excerpts. Before submitting,
+verify that every live evidenceId appears once in documents, every quote is copied from its cited
+document, and the screening flag agrees with the listed indicators. Report unresolved details in
+unknowns. Keep both sides of any conflict in separate citations."""
 
     def __init__(self, api_key: str, model: str, *, transport: httpx.AsyncBaseTransport | None = None):
         # The model becomes a URL path component, so also validate direct callers.
