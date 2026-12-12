@@ -4,8 +4,7 @@ The incident API stores accounts in the product database selected by
 `DATABASE_URL`. Phase 1 provides Argon2id password storage, internal account
 operations, role history, a schema for server-side sessions, and an operator
 command to provision the first administrator. Phase 2 adds product login,
-logout, and session lookup. Existing incident endpoints still accept
-unauthenticated requests.
+logout, and session lookup. The product dashboard and incident data require an authenticated account. Course requests run in isolated synthetic stores.
 
 ## Data model
 

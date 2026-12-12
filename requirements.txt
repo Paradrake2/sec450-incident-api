@@ -12,3 +12,5 @@ rfc3339-validator>=0.1.4,<1
 psycopg2-binary>=2.9,<3
 psycopg[binary]>=3.1,<4
 coverage>=7.6,<8
+tzdata>=2025.2
+reportlab>=4.2,<5

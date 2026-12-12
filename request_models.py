@@ -74,6 +74,7 @@ class ReviewRequest(BaseModel):
     decision: Literal["MATERIAL", "NOT_MATERIAL"]
     reviewer: str = Field(min_length=1)
     evidenceRevision: Annotated[int, Field(ge=0, strict=True)] | SkipJsonSchema[None] = Field(default=None, json_schema_extra=_remove_default)
+    determinedAt: SkipJsonSchema[TimestampString | None] = None
     rationale: str | SkipJsonSchema[None] = Field(
         default=None,
         validate_default=False,

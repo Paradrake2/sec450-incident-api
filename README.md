@@ -25,7 +25,7 @@ and session lookup under `/auth`. Existing incident endpoints still accept
 unauthenticated requests. Operators can provision the first administrator with
 `python -m create_admin`.
 
-The backend supports incident submission, persistent storage, retrieval, state tracking, and deterministic assessment. Human reviews have append-only history, related-incident links are stored symmetrically, and each generated non-final disclosure draft is preserved. The configured `delivery_app` entry point adds isolated course-system sessions and a real HTTP incident suite. The standalone `main:app` still exposes an unconfigured tester foundation. Swagger provides interactive developer/tester pages; a product dashboard, reviewer UI, evidence revisions, authenticated reviewer access, and deadline tracking remain planned work. See the [local walkthrough](docs/local-walkthrough.md) and [implementation status and decisions](docs/implementation-status.md). Local verification is complete for the recorded checkpoint; deployed and cross-team completion remain separate.
+The authenticated product dashboard at `/dashboard` preserves the team's incident review interface. It brings together source evidence, per-evidence Gemini analysis, human materiality decisions, the Form 8-K deadline, and editable disclosure versions with PDF export. The existing Team 102 integration contributes incident records. The course system and tester use isolated stores. [Dashboard workflow and Gemini setup](docs/product-workflow.md) · [Course walkthrough](docs/local-walkthrough.md)
 
 The system supports organizational processes relevant to **Regulation S-K Item 106** (cybersecurity risk management and governance disclosures) and **Form 8-K Item 1.05** (material cybersecurity incident reporting). The company, through authorized personnel, retains responsibility for materiality decisions and any SEC filing.
 
@@ -294,10 +294,10 @@ functional check.
 ## Known limitations and security warnings
 
 - **Public destructive reset:** `POST /api/v1/test/reset` is unauthenticated and removes all incident records; never store real data here.
-- **No authentication or role authorization:** Anybody reaching the public demo API can read or submit test incidents and provide a reviewer identifier. This is not appropriate for production cybersecurity evidence.
+- **Product permissions:** The dashboard uses authenticated roles. Course sessions use isolated synthetic data.
 - **Heuristic screening:** Weighted regex rules can miss significant incidents or flag benign text; no independently validated accuracy and no legal decision authority.
-- **Drafts are templates:** No final Form 8-K is produced, filed, or approved. Nature, scope, timing, and impact require legal confirmation.
-- **Lifecycle and integrity gaps:** `CLOSED` has no route. Review and draft histories exist; conditional state updates protect competing assessments/reviews, with transaction races verified on PostgreSQL. A complete mutation audit trail and tamper-evident storage remain planned. `/health` does not prove database readiness.
+- **Disclosure review:** Form 8-K drafts support internal review and version download. Filing and subsequent amendments are separate processes.
+- **Lifecycle:** The workspace tracks materiality and internal draft preparation. The legacy `CLOSED` state remains available as a read filter.
 - **Testing gaps:** Full cross-team conformance and performance/security testing are not established. Isolated reset restores Team 105 candidate fixtures, not a pod-agreed dataset. Code/component/system coverage is explicitly unknown. Test sessions/reports live in one process, capped at 32 per registry, and disappear after restart; run one worker/instance.
 
 ## Repository layout

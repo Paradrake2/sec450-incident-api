@@ -28,6 +28,7 @@ from dotenv import dotenv_values
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from incident_analysis import automatic_analysis_enabled, configured_provider
 from incident_store import IncidentRow
 from team102_client import Team102Client
 from team102_contract import SourceApiError
@@ -97,7 +98,7 @@ def already_imported(engine, report_ids):
 
 
 def sync_once(engine, client, *, now=None, lookback_hours=DEFAULT_LOOKBACK_HOURS,
-              max_imports=DEFAULT_MAX_IMPORTS, dry_run=False):
+              max_imports=DEFAULT_MAX_IMPORTS, dry_run=False, analysis_provider=None):
     """One pull. Never raises for a single bad report, only for setup problems."""
     now = now or datetime.now(timezone.utc)
     result = SyncResult()
@@ -118,7 +119,7 @@ def sync_once(engine, client, *, now=None, lookback_hours=DEFAULT_LOOKBACK_HOURS
 
     for rid in todo[:max_imports]:
         try:
-            receipt = import_incident(engine, rid, client=client)
+            receipt = import_incident(engine, rid, client=client, analysis_provider=analysis_provider)
         except SourceApiError as err:
             result.failed.append((rid, err.kind))
             log.warning("report %s failed: %s", rid, err.kind)
@@ -156,13 +157,19 @@ def main(argv=None):
     if not db_url or not api_key:
         print(json.dumps({"status": "error", "error": "DATABASE_URL and SEC450_KEY must be set"}))
         return 2
+    ai_settings = {name: value for name, value in file_values.items() if value is not None} | dict(os.environ)
+    try:
+        provider = configured_provider(ai_settings) if not args.dry_run and automatic_analysis_enabled(ai_settings) else None
+    except ValueError:
+        print(json.dumps({"status": "error", "error": "Automatic incident analysis configuration is invalid"}))
+        return 2
     if db_url.startswith("postgres://"):
         db_url = "postgresql://" + db_url[len("postgres://"):]
     engine = create_engine(db_url, pool_pre_ping=True)
     try:
         with Team102Client(api_key) as client:
             result = sync_once(engine, client, lookback_hours=args.lookback_hours,
-                               max_imports=args.max_imports, dry_run=args.dry_run)
+                               max_imports=args.max_imports, dry_run=args.dry_run, analysis_provider=provider)
     finally:
         engine.dispose()
     out = result.summary()

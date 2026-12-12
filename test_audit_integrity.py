@@ -134,7 +134,11 @@ def test_events_are_utc_ordered_unique_and_typed():
         assert stamps == sorted(stamps)
         assert len({e["id"] for e in trail}) == len(trail)
         assert all(isinstance(e["detail"], dict) for e in trail)
-        assert [e["action"] for e in events(client, b)] == ["incident.created", "relation.added"]
+        other_trail = events(client, b)
+        assert [e["action"] for e in other_trail] == ["incident.created", "relation.added"]
+        assert {e["incidentId"] for e in trail} == {a}
+        assert {e["incidentId"] for e in other_trail} == {b}
+        assert {e["id"] for e in trail}.isdisjoint(e["id"] for e in other_trail)
 
 
 def test_repeated_team102_source_create_writes_no_second_event():
@@ -247,6 +251,16 @@ def _bad_detail(session):
     session.execute(update(AuditEventRow).where(AuditEventRow.action == "incident.assessed").values(detail="{"))
 
 
+def _non_object_event_detail(session):
+    session.execute(update(AuditEventRow).where(AuditEventRow.action == "evidence.added").values(detail="[]"))
+
+
+def _move_review_event(session):
+    review = session.scalars(select(AuditEventRow).where(AuditEventRow.action == "review.recorded")).one()
+    other = session.scalars(select(main.IncidentRow.id).where(main.IncidentRow.id != review.incident_id)).one()
+    review.incident_id = other
+
+
 @pytest.mark.parametrize("tamper, expected", [
     (_edit_content, "content_hash_mismatch"),
     (_drop_event, "unaudited_evidence"),
@@ -254,6 +268,8 @@ def _bad_detail(session):
     (_drop_review, "event_without_row"),
     (_orphan_incident, "missing_revision_one"),
     (_bad_detail, "bad_event_detail"),
+    (_non_object_event_detail, "bad_event_detail"),
+    (_move_review_event, "event_without_row"),
 ])
 def test_checker_reports_direct_database_tampering(tamper, expected):
     with TestClient(app) as client:

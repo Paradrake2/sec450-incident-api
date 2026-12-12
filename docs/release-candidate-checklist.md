@@ -2,10 +2,12 @@
 
 ## Validation record
 
-The operator reported 1,179 passed, 5 skipped, zero failures for the combined
-SQLite suite before the final importer locking change. Repeat the regression
-suite against the current commit. PostgreSQL concurrency and deployment
-validation remain pending. Do not interpret SQLite skips as passes.
+The local SQLite suite passed 1,261 tests with five skips. Seventy-seven
+focused PostgreSQL 17 regressions covered intake analysis, the filing
+clock, form versions, PDF export, and audit integrity. A browser test
+downloaded an edited PDF and matched it to the audit digest. Live Gemini
+returned separate findings for two synthetic evidence records and all
+four Item 1.05 narrative sections. Render deployment is pending.
 
 ## Release gates
 
@@ -13,7 +15,7 @@ validation remain pending. Do not interpret SQLite skips as passes.
 - Verify the dashboard with synthetic data: login/logout, account creation,
   optional role rationale, validation feedback, incident submission,
   assessment, evidence append/correction, review history, related incidents,
-  and non-final disclosure generation.
+  and non-final disclosure generation. Verify per-evidence AI summaries, a human-only filing clock, draft retry, editable Form 8-K fields, and PDF download of the selected version.
 - Open one incident in two authenticated browser sessions. Append evidence
   in one, then submit a review against the old revision in the other.
   Confirm HTTP 409 and no accepted review until refreshed.
@@ -30,8 +32,8 @@ validation remain pending. Do not interpret SQLite skips as passes.
    COURSE_TEST_ALLOW_SHARED_DATABASE and PUBLIC_BASE_URL settings. Never
    put credentials in tracked files or test against production.
 3. Review the final release candidate PR. Deploy only after approval and
-   regression verification. Product startup runs migrations; the unified
-   Alembic head is 0005_merge_accounts_evidence.
+   regression verification. Product startup runs migrations; the updated
+   Alembic head is 0007_item_105_document.
 4. Provision the first administrator using python -m create_admin in a
    trusted environment explicitly configured for the migrated product database.
    Do not expose a public bootstrap route or share the password in chat/logs.

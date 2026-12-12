@@ -1,5 +1,7 @@
 # Phase 4 — Disclosure generation and draft history (REQ-07 / AC-07)
 
+For the authenticated dashboard's Form 8-K draft, deadline, and version workflow, see [Product workflow](product-workflow.md). This page describes the shared legacy disclosure operation.
+
 ## Scope and the shared API
 
 The existing `POST /api/v1/incidents/{incidentId}/disclosure` keeps its original

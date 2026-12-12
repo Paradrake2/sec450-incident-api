@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from evidence_store import AuditEventRow, EvidenceRow
 from incident_store import DisclosureRow, IncidentRow, ReviewRow
+from incident_workflow_models import DraftVersion
 
 EVIDENCE_EVENTS = {"incident.created", "evidence.added", "evidence.corrected"}
 
@@ -62,6 +63,8 @@ def find_problems(session: Session) -> list[dict]:
         try:
             detail = loads(event.detail)
         except (TypeError, JSONDecodeError):
+            detail = None
+        if not isinstance(detail, dict):
             bad("bad_event_detail", eventId=event.id)
             continue
         if event.incident_id is not None and event.incident_id not in incident_ids:
@@ -69,16 +72,38 @@ def find_problems(session: Session) -> list[dict]:
         if event.action in EVIDENCE_EVENTS:
             audited.add(event.entity_id)
             row = by_id.get(event.entity_id)
-            if row is None or row.content_sha256 != detail.get("contentSha256"):
+            if row is None or row.incident_id != event.incident_id or row.content_sha256 != detail.get("contentSha256"):
                 bad("event_evidence_mismatch", eventId=event.id)
-        elif event.action == "report.imported" and detail.get("evidenceId"):
-            audited.add(detail["evidenceId"])
-            if detail["evidenceId"] not in by_id:
+        elif event.action == "report.imported" and detail.get("evidenceId") is not None:
+            evidence_id = detail["evidenceId"]
+            row = by_id.get(evidence_id) if isinstance(evidence_id, str) else None
+            if row is None or row.incident_id != event.incident_id:
                 bad("event_evidence_mismatch", eventId=event.id)
-        elif event.action == "review.recorded" and session.get(ReviewRow, event.entity_id) is None:
-            bad("event_without_row", eventId=event.id)
-        elif event.action == "disclosure.generated" and session.get(DisclosureRow, event.entity_id) is None:
-            bad("event_without_row", eventId=event.id)
+            else:
+                audited.add(evidence_id)
+        elif event.action == "review.recorded":
+            review = session.get(ReviewRow, event.entity_id)
+            if review is None or review.incident_id != event.incident_id:
+                bad("event_without_row", eventId=event.id)
+        elif event.action in {"disclosure.generated", "disclosure.revised", "disclosure.reviewed", "disclosure.downloaded"}:
+            draft = session.get(DisclosureRow, event.entity_id)
+            if draft is None or draft.incident_id != event.incident_id:
+                bad("event_without_row", eventId=event.id)
+            else:
+                if "sha256" in detail and sha256(draft.draft.encode("utf-8")).hexdigest() != detail["sha256"]:
+                    bad("draft_hash_mismatch", eventId=event.id, draftId=draft.id)
+                if "formSha256" in detail or "pdfSha256" in detail:
+                    version = session.get(DraftVersion, draft.id)
+                    if "formSha256" in detail and (
+                        version is None or version.form_data is None
+                        or sha256(version.form_data.encode("utf-8")).hexdigest() != detail["formSha256"]
+                    ):
+                        bad("draft_form_hash_mismatch", eventId=event.id, draftId=draft.id)
+                    if "pdfSha256" in detail and (
+                        version is None or version.form_pdf is None
+                        or sha256(version.form_pdf).hexdigest() != detail["pdfSha256"]
+                    ):
+                        bad("draft_pdf_hash_mismatch", eventId=event.id, draftId=draft.id)
     for row in rows:
         if row.revision > 1 and row.id not in audited:
             bad("unaudited_evidence", evidenceId=row.id)

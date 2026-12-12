@@ -59,9 +59,9 @@ The `audit_events` table is also append-only. Each accepted write stages one eve
 
 `entityId` holds the id of the review, draft, evidence row, related incident or snapshot. `detail` never contains raw evidence text.
 
-`GET /api/v1/incidents/{incidentId}/audit` returns the events oldest first: `id`, `recordedAt`, `action`, `entityId`, `actor`, `detail`.
+`GET /api/v1/incidents/{incidentId}/audit` returns the events oldest first: `id`, `incidentId`, `recordedAt`, `action`, `entityId`, `actor`, `detail`. The dashboard shows the case ID and event ID on each audit operation.
 
-**Evidence revision at submission:** `evidenceRevision` is the incident's latest evidence revision when the review was saved or the draft was generated. For a draft, that is exactly the evidence it was built from. For a review, it is **not necessarily the revision the reviewer opened**: if evidence is added after the reviewer loads the incident but before they submit, the event records the newer revision. So a review whose `evidenceRevision` is lower than the current revision is definitely stale, but a matching number doesn't prove the reviewer saw the latest evidence. Issue #19 tracks having the dashboard send the revision it showed the reviewer, and rejecting the review if newer evidence exists.
+**Evidence revision at submission.** The audit event records the revision used to generate a draft or save a review. The product dashboard sends the revision it displays. The service rejects a mismatched revision or a review of unscreened evidence. The course API retains its original contract.
 
 ## Consistency check
 
@@ -75,9 +75,9 @@ The `audit_events` table is also append-only. Each accepted write stages one eve
 | `content_hash_mismatch` | Content no longer matches its stored SHA-256 |
 | `bad_supersedes` / `correction_without_reason` | A correction points at a missing, later or other-incident row, or has no reason |
 | `unaudited_evidence` | An evidence row after revision 1 has no audit event |
-| `event_evidence_mismatch` | An evidence event's hash or id doesn't match the row |
-| `event_without_row` | A review or draft event points at a missing row |
-| `event_for_unknown_incident` / `bad_event_detail` | An event names a missing incident, or its detail isn't JSON |
+| `event_evidence_mismatch` | An evidence event's case, hash or ID differs from its evidence row |
+| `event_without_row` | A review or draft event points at a missing row or a row in another case |
+| `event_for_unknown_incident` / `bad_event_detail` | An event names a missing incident or its detail is invalid as a JSON object |
 
 `test_audit_integrity.py` covers the checker. It also checks that every write route is audited, that a write can't commit if its audit event fails, that no event copies raw evidence text, and that isolated course stores keep their own trail.
 

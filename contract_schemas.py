@@ -79,6 +79,7 @@ class EvidenceResponse(BaseModel):
 class AuditEventResponse(BaseModel):
     """Implementation extension; not part of the common pod contract."""
     id: str
+    incidentId: str
     recordedAt: DateTimeString
     action: str
     entityId: str | None = None

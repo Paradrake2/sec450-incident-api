@@ -84,7 +84,7 @@ class IncidentImportReceipt:
     report: ImportReceipt
 
 
-def import_incident(engine, report_id: int, *, client=None, fixture: Path | None = None):
+def import_incident(engine, report_id: int, *, client=None, fixture: Path | None = None, analysis_provider=None):
     """Fetch, validate and convert before atomically retaining evidence/incident.
 
     Retrying returns the existing incident without replacing its evidence or
@@ -101,6 +101,7 @@ def import_incident(engine, report_id: int, *, client=None, fixture: Path | None
     if fetch.retrieval_method == "fixture":
         payload["source"] = f"team102-fixture:report:{report_id}"
     data = CreateIncident(**payload)
+    analysis_job = None
     with Session(engine) as session, session.begin():
         report = stage_report(session, fetch)
         try:
@@ -134,7 +135,14 @@ def import_incident(engine, report_id: int, *, client=None, fixture: Path | None
             observationId=report.observation_id, incidentCreated=created,
             snapshotCreated=report.created, evidenceId=evidence.id if evidence else None,
         )
+        if evidence is not None and analysis_provider is not None and row.state != "CLOSED":
+            from incident_workflow import reserve_analysis, run_automatic_analysis
+
+            analysis_job = reserve_analysis(session, row.id, evidence.revision, analysis_provider,
+                                            username=IMPORTER_ACTOR, automatic=True)
         receipt = IncidentImportReceipt(incident_id=row.id, created=created, report=report)
+    if analysis_job is not None:
+        run_automatic_analysis(engine, analysis_job, analysis_provider)
     return receipt
 
 

@@ -4,6 +4,10 @@ The Phase 4 delivery is merged and deployed at release `8f6ce364`. It combines t
 
 This document describes implemented capabilities and their limits. The [delivery runbook](phase4-delivery.md), [test and acceptance mapping](phase4-test-mapping.md), and [system models](system-models.md) provide operational and design details.
 
+## Authenticated product workflow
+
+The dashboard at `/dashboard` supports evidence revisions, provider-assisted analysis, authorized materiality review, deadline tracking, and versioned Item 1.05 disclosure drafts. The course endpoints continue to use the shared incident API and isolated stores. [Product workflow](product-workflow.md)
+
 ## Capability status
 
 | Capability | Implemented behavior | Requirements / implementation |
@@ -12,7 +16,7 @@ This document describes implemented capabilities and their limits. The [delivery
 | Retrieval and filtering | Lists incidents, filters by state, and retrieves an incident with its assessment, review, and related IDs. | REQ-02, REQ-04; `main.py` |
 | Advisory assessment | Deterministic screening of plain-text logs. Positive flags enter `POTENTIALLY_MATERIAL`; negative flags enter `UNDER_REVIEW`. Assessment alone cannot confirm materiality. | REQ-03, REQ-04; `triage.py`, `main.assess` |
 | Human review and history | Accepted decisions update state and append a review record in one transaction. A later material decision can escalate `NOT_MATERIAL`; material downgrades and invalid repeated decisions are rejected. Reviewer identity is submitted text, not verified identity. | REQ-04, REQ-05; `main.review`, `incident_reviews` |
-| Account authentication | Operators can provision the first administrator. Product login, logout, and session lookup are available under `/auth`. Existing incident routes still accept unauthenticated requests. | [Authentication and provisioning](authentication.md) |
+| Account authentication | Operators can provision the first administrator. Product login, logout, and session lookup are available under `/auth`. The dashboard and incident data require an authenticated product session. | [Authentication and provisioning](authentication.md) |
 | Related incidents | Stores each undirected pair once; retrieval is symmetric. Linking does not change assessment or review state. Self-links, duplicates, missing incidents, and closed-state writes are rejected. | REQ-06, REQ-08; `incident_relations` |
 | Disclosure drafts | Requires a stored human `MATERIAL` review. Each draft is retained as a separate version with `final: false`. No filing is performed. | REQ-05, REQ-07, REQ-08; `disclosure_templates.py`, `disclosure_drafts` |
 | Reset | Product-root reset deletes incident, review, relation, and draft records. Isolated-system reset also restores candidate fixtures in the selected store. Shared fixture agreement remains open. | REQ-08; `main.reset`, `course_fixtures.py` |
