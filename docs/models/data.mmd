@@ -8,6 +8,17 @@ erDiagram
     INCIDENT_EVIDENCE |o--o| INCIDENT_EVIDENCE : supersedes
     SOURCE_REPORT_SNAPSHOTS |o..o{ INCIDENT_EVIDENCE : "source_snapshot_id (logical, no FK)"
     INCIDENTS |o..o{ AUDIT_EVENTS : "incident_id (logical, no FK)"
+    AUTH_USERS |o--o{ INCIDENT_REVIEWS : "reviewer_user_id"
+    AUTH_USERS ||--o{ AUTH_USER_ROLES : "holds"
+    AUTH_ROLES ||--o{ AUTH_USER_ROLES : "granted as"
+    AUTH_USERS ||--o{ AUTH_USER_SESSIONS : "signs in"
+    INCIDENTS ||--o{ INCIDENT_ANALYSIS_RUNS : "analyzed in"
+    INCIDENTS ||--o| INCIDENT_FILING_DEADLINES : "first material determination"
+    INCIDENT_REVIEWS ||--o| INCIDENT_FILING_DEADLINES : "starts"
+    DISCLOSURE_DRAFTS ||--o| DISCLOSURE_VERSIONS : "versioned as"
+    DISCLOSURE_VERSIONS |o--o{ DISCLOSURE_VERSIONS : "parent of"
+    INCIDENT_REVIEWS ||--o{ DISCLOSURE_VERSIONS : "based on"
+    INCIDENT_REVIEWS ||--o| DISCLOSURE_GENERATION_ATTEMPTS : "generation for"
     INCIDENTS {
         string id PK
         string title
@@ -24,7 +35,8 @@ erDiagram
         string id PK
         string incident_id FK
         string decision
-        text reviewer "submitted identifier"
+        text reviewer "username, or submitted text on /system"
+        uuid reviewer_user_id FK "nullable; null for historical reviews"
         text rationale "nullable"
         datetime reviewed_at
     }
@@ -78,4 +90,82 @@ erDiagram
         string entity_id "nullable"
         text actor "nullable"
         text detail "JSON; no raw evidence"
+    }
+    AUTH_USERS {
+        uuid id PK
+        string username "unique, lowercase"
+        string email "unique, lowercase"
+        text password_hash "Argon2id"
+        string display_name
+        boolean is_active
+        boolean must_change_password
+        datetime created_at
+        datetime updated_at
+    }
+    AUTH_ROLES {
+        int id PK
+        string name "CONTRIBUTOR | REVIEWER | ADMINISTRATOR"
+        text description
+    }
+    AUTH_USER_ROLES {
+        int id PK
+        uuid user_id FK
+        int role_id FK
+        uuid granted_by FK "nullable"
+        datetime granted_at
+        text grant_reason
+        uuid revoked_by FK "nullable"
+        datetime revoked_at "nullable; one unrevoked grant per user and role"
+        text revocation_reason "nullable"
+    }
+    AUTH_USER_SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        string token_hash "SHA-256 digest, unique"
+        datetime created_at
+        datetime expires_at "8 hours"
+        datetime revoked_at "nullable"
+    }
+    INCIDENT_ANALYSIS_RUNS {
+        string id PK
+        string incident_id FK "indexed"
+        int revision "evidence revision analyzed"
+        string engine "provider, e.g. gemini or openai"
+        string model
+        text result "nullable JSON"
+        string error_code "nullable"
+        string error_message "nullable"
+        datetime created_at
+    }
+    INCIDENT_FILING_DEADLINES {
+        string incident_id PK,FK
+        string review_id FK
+        datetime determined_at
+        datetime due_at "4 business days, 5:30 pm ET"
+        string basis "REVIEW_RECORDED | REVIEWER_SUPPLIED"
+    }
+    DISCLOSURE_VERSIONS {
+        string draft_id PK,FK
+        string review_id FK
+        string parent_id FK "nullable"
+        int revision
+        text actor
+        string kind
+        string engine
+        string model "nullable"
+        text source_material "nullable"
+        text reason "nullable"
+        text reviewed_by "nullable"
+        datetime reviewed_at "nullable"
+        text review_note "nullable"
+        text form_data "nullable; Form 8-K fields (0007)"
+        bytes form_pdf "nullable; exact PDF bytes (0007)"
+    }
+    DISCLOSURE_GENERATION_ATTEMPTS {
+        string review_id PK,FK
+        string attempt_id
+        string status "RUNNING | FAILED | COMPLETED | SUPERSEDED"
+        datetime lease_until
+        string error_code "nullable"
+        string error_message "nullable"
     }

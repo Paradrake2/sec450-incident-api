@@ -21,8 +21,8 @@ A REST API for receiving, storing, assessing, and reviewing cybersecurity incide
 ## Current implementation
 
 [Account authentication](docs/authentication.md) supports browser login, logout,
-and session lookup under `/auth`. Existing incident endpoints still accept
-unauthenticated requests. Operators can provision the first administrator with
+and session lookup under `/auth`. Product incident endpoints require a signed-in
+session with the right role; the isolated `/system` course API does not. Operators can provision the first administrator with
 `python -m create_admin`.
 
 The authenticated product dashboard at `/dashboard` preserves the team's incident review interface. It brings together source evidence, per-evidence Gemini analysis, human materiality decisions, the Form 8-K deadline, and editable disclosure versions with PDF export. The existing Team 102 integration contributes incident records. The course system and tester use isolated stores. [Dashboard workflow and Gemini setup](docs/product-workflow.md) · [Course walkthrough](docs/local-walkthrough.md)
@@ -36,7 +36,7 @@ Except for `/health`, paths below are relative to `/api/v1`.
 | Method | Route | Behavior |
 | --- | --- | --- |
 | `GET` | `/health` | Returns `{ "status": "ok" }`; also available at site-root `/health`. |
-| `POST` | `/test/reset` | Deletes **all** incidents, reviews, links, and drafts in the configured database (`204`). **Destructive and unauthenticated.** |
+| `POST` | `/test/reset` | Deletes **all** incidents, reviews, links, and drafts in the configured database (`204`). **Destructive.** Administrator only on the product API; unauthenticated only inside the isolated `/system` course store. |
 | `POST` | `/incidents` | Creates an incident; returns `201` with state `RECEIVED`. |
 | `GET` | `/incidents` | Lists incidents; optional `?state=RECEIVED` filter. |
 | `GET` | `/incidents/{incidentId}` | Retrieves an incident by ID. |
@@ -293,12 +293,12 @@ functional check.
 
 ## Known limitations and security warnings
 
-- **Public destructive reset:** `POST /api/v1/test/reset` is unauthenticated and removes all incident records; never store real data here.
+- **Destructive reset:** `POST /api/v1/test/reset` removes all incident records. On the product API it requires an administrator; never store real data here.
 - **Product permissions:** The dashboard uses authenticated roles. Course sessions use isolated synthetic data.
 - **Heuristic screening:** Weighted regex rules can miss significant incidents or flag benign text; no independently validated accuracy and no legal decision authority.
 - **Disclosure review:** Form 8-K drafts support internal review and version download. Filing and subsequent amendments are separate processes.
 - **Lifecycle:** The workspace tracks materiality and internal draft preparation. The legacy `CLOSED` state remains available as a read filter.
-- **Testing gaps:** Full cross-team conformance and performance/security testing are not established. Isolated reset restores Team 105 candidate fixtures, not a pod-agreed dataset. Code/component/system coverage is explicitly unknown. Test sessions/reports live in one process, capped at 32 per registry, and disappear after restart; run one worker/instance.
+- **Testing gaps:** Full cross-team conformance and performance/security testing are not established. Isolated reset restores Team 105 candidate fixtures, not a pod-agreed dataset. Code/component/system coverage is explicitly unknown. Test sessions/reports live in one process, capped at 256 per registry, and disappear after restart; run one worker/instance.
 
 ## Repository layout
 
